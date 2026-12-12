@@ -105,7 +105,7 @@ namespace MoreMegaStructure
                     num += _this.genPool[i].EnergyCap_Gamma_Req(normalized.x, normalized.y, normalized.z, increase, eta);
                 }
             }
-            if (dysonSphere != null)
+            if (dysonSphere != null && MMSNet.ShouldRunSim)
             {
                 dysonSphere.energyReqCurrentTick += num;
             }

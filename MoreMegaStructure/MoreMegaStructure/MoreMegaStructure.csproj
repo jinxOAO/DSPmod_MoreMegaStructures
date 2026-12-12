@@ -95,6 +95,7 @@
     <Compile Include="EffectRenderer.cs" />
     <Compile Include="MegaButtonGroupBehaviour.cs" />
     <Compile Include="MMSProtos.cs" />
+    <Compile Include="MMSMultiplayer.cs" />
     <Compile Include="MoreMegaStructure.cs" />
     <Compile Include="PerformanceMonitorPatcher.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
@@ -122,6 +123,8 @@
     <PackageReference Include="DysonSphereProgram.Modding.CommonAPI" Version="1.6.2" />
     <PackageReference Include="DysonSphereProgram.Modding.DSPModSave" Version="1.2.0" />
     <PackageReference Include="DysonSphereProgram.Modding.LDBTool" Version="3.0.0" />
+    <!-- Reference Nebula API 2.x (same namespace layout as the installed 2.1.0.7); NuGet lifts the 1.3.1 pulled in transitively by CommonAPI to this version -->
+    <PackageReference Include="DysonSphereProgram.Modding.NebulaMultiplayerModApi" Version="2.0.0" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="DefaultPath.props" />

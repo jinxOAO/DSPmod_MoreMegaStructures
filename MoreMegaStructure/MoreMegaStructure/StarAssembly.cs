@@ -743,6 +743,10 @@ namespace MoreMegaStructure
  
         public static void InternalUpdate(DysonSphere __instance)
         {
+            // 联机客户端：IA 生产/特化/扣工厂库存（TakeItemForFactory）为主机权威仿真，
+            // 客户端重跑会双重扣料与进度的叠加 → 一律早退，进度/仓储靠主机快照同步。
+            if (!MMSNet.ShouldRunSim)
+                return;
             if (GameMain.instance.timei % 60 == 0)
                 CheckSpecializeState(__instance);
 
@@ -2363,6 +2367,7 @@ namespace MoreMegaStructure
                 SyncAssembleFactorBySpeedRequest(starIndex, index);
             }
             CalcRecipeWeightsAndRefreshUI(starIndex);
+            MMSNet.MarkDirty(); // 配方增删/调速统一出口：主机立即广播（同帧多次去抖）
         }
 
         public static void CalcRecipeWeightsAndRefreshUI(int starIndex)

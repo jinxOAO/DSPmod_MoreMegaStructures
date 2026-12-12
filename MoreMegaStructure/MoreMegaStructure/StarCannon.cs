@@ -734,6 +734,7 @@ namespace MoreMegaStructure
             }
 
             UIRealtimeTip.Popup("恒星级武器检测警告".Translate());
+            MMSNet.MarkDirty(); // 开火开头：主机立即广播 state 变更
         }
 
         public static void StopFiring()
@@ -759,6 +760,7 @@ namespace MoreMegaStructure
             if (state == EStarCannonState.Align) //代表刚瞄准还没预热就停止“开火”，因此不需要重新充能
             {
                 state = EStarCannonState.Standby;
+                MMSNet.MarkDirty();
                 return;
             }
 
@@ -774,6 +776,7 @@ namespace MoreMegaStructure
                 state = EStarCannonState.Standby;
                 time = 0;
             }
+            MMSNet.MarkDirty(); // 停火：主机立即广播 state/cooldown
         }
 
         [HarmonyPostfix]
@@ -798,6 +801,12 @@ namespace MoreMegaStructure
 
             //bool targetChanged = false;
             if (state == EStarCannonState.Standby)
+                return;
+
+            // 联机客户端：以下开火序列（搜索目标/停止射击/造成伤害/生成弹药）为主机权威仿真，
+            // 客户端重复执行会重复开火并操作敌舰巢穴（Realize）→ 爆红高危区，一律早退；
+            // 上方的属性/锁定星索引为只读派生，客户端保留以便显示。
+            if (!MMSNet.ShouldRunSim)
                 return;
 
             MMSCPU.BeginSampleSafe(ECpuWorkEntryExtended.MoreMegaStructure);

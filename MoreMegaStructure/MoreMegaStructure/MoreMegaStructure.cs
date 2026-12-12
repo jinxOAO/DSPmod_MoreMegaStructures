@@ -49,6 +49,9 @@ namespace MoreMegaStructure
         //private static Sprite iconAntiInject;
         public static List<int> RelatedGammas;
         public static string GUID = "Gnimaerd.DSP.plugin.MoreMegaStructure";
+
+        /// <summary>主插件单例，供原生多人集成 <see cref="MMSMultiplayer"/> 取用 IModCanSave 存档接口。</summary>
+        public static MoreMegaStructure Instance;
         public static string MODID_tab = "MegaStructures";
         public static int pagenum = 3;
         public static int battlePagenum = 3;
@@ -221,6 +224,7 @@ namespace MoreMegaStructure
 
         public void Awake()
         {
+            Instance = this;
             try
             {
                 using (ProtoRegistry.StartModLoad(GUID))
@@ -889,7 +893,17 @@ namespace MoreMegaStructure
         [HarmonyPatch(typeof(DysonSphere), "BeforeGameTick")]
         public static void BeforeGameTickPostPatch(ref DysonSphere __instance)
         {
-            if (StarMegaStructureType[__instance.starData.id - 1] == 0) //如果是戴森球，则不进行修改
+            int megaIdx = __instance.starData.id - 1;
+            if (megaIdx < 0 || megaIdx >= MegaArrayLength)
+            {
+                return;
+            }
+            if (StarMegaStructureType[megaIdx] == 0) //如果是戴森球，则不进行修改
+            {
+                return;
+            }
+            // 联机客户端：不重算发电量，energyGenCurrentTick 由主机权威状态同步而来，本地改写会造成脱同步。
+            if (!MMSNet.ShouldRunSim)
             {
                 return;
             }
@@ -1256,7 +1270,7 @@ namespace MoreMegaStructure
                     propertyGen = (int)(int.MaxValue * 0.9f);
 
                 PropertyLogic p = GameMain.gameScenario?.propertyLogic;
-                if (p != null)
+                if (p != null && MMSNet.ShouldRunSim) // 客户端不写 property 系统（主机权威）
                 {
                     long clusterSeedKey = p.gameData.GetClusterSeedKey();
                     ClusterPropertyData clusterData = p.propertySystem.GetClusterData(clusterSeedKey);
@@ -1316,6 +1330,12 @@ namespace MoreMegaStructure
         {
             int idx = __instance.starData.id - 1;
             if (idx < 0 || idx >= MegaArrayLength)
+            {
+                return;
+            }
+            // 联机客户端：本方法内科学枢纽 AddTechHash / IA InternalUpdate(扣料生产) 均为主机权威仿真，
+            // 客户端重复执行会双重叠加/与主机冲突（即过往联机爆红主因），一律早退，状态靠快照同步。
+            if (!MMSNet.ShouldRunSim)
             {
                 return;
             }
@@ -1459,7 +1479,9 @@ namespace MoreMegaStructure
                 //Debug.LogWarning("SiloInternalUpdate Patch Error because starIndex out of range.");
                 return;
             }
-            PlanetFactory factory = GameMain.galaxy.stars[starIndex].planets[planetId % 100 - 1].factory;
+            PlanetData siloPlanet = GameMain.galaxy.stars[starIndex]?.planets[planetId % 100 - 1];
+            PlanetFactory factory = siloPlanet?.factory;
+            if (factory == null) return; // 联机/未加载行星的防御：避免客户端访问未实例化的工厂造成 NRE
             int gmProtoId = factory.entityPool[__instance.entityId].protoId;
             if (gmProtoId != 2312) return; //只修改原始火箭发射器
 
@@ -2024,6 +2046,8 @@ namespace MoreMegaStructure
 
                 if (type == 2) // 改成科学枢纽后删除所有太阳帆
                     curDysonSphere.swarm.RemoveSailsByOrbit(-1);
+
+                MMSNet.MarkDirty(); // 主机/单机：巨构类型变更立即广播快照；客户端无会话时为空操作
 
             }
             catch (Exception)
