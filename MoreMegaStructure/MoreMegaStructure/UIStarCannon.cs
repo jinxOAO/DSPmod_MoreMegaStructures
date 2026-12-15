@@ -1,9 +1,5 @@
 ﻿using HarmonyLib;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -125,10 +121,9 @@ namespace MoreMegaStructure
         /// </summary>
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIStarmap), "_OnOpen")]
-        [HarmonyPatch(typeof(UIDysonEditor), "_OnOpen")]
         public static void UIStarmapOnOpenPostPatch()
         {
-            StarCannon.starCannonStarIndex = MoreMegaStructure.GetStarCannonBuiltIndex();
+            StarCannon.starCannonStarIndex = StarCannon.ResolveCannonStarIndex();
             StarCannon.RefreshStarCannonProperties();
             //UIStarmapOnUpdatePostPatch_RefreshFireButton(ref __instance);
         }
@@ -314,18 +309,17 @@ namespace MoreMegaStructure
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIDysonEditor), "_OnUpdate")]
-        [HarmonyPatch(typeof(UIDysonEditor), "_OnOpen")]
         public static void UIDysonEditorOnUpdatePostPatch_RefreshUI(ref UIDysonEditor __instance)
         {
             if (MoreMegaStructure.curDysonSphere!=null)
             {
                 int starIndex = MoreMegaStructure.curDysonSphere.starData.index;
-                if (starIndex >= MoreMegaStructure.MegaArrayLength)
+                if (starIndex < 0 || starIndex >= GameMain.galaxy.starCount)
                 {
                     StarCannonStateUIObj.SetActive(false);
                     return;
                 }
-                if (MoreMegaStructure.StarMegaStructureType[starIndex] == 6)
+                if (MoreMegaStructure.GetMegaType(starIndex) == 6)
                 {
                     StarCannonStateUIObj.SetActive(true);
                     if(StarCannon.starCannonLevel <= 0)
@@ -386,7 +380,7 @@ namespace MoreMegaStructure
             if (MoreMegaStructure.curDysonSphere == null)
                 return;
 
-            if (MoreMegaStructure.StarMegaStructureType[MoreMegaStructure.curDysonSphere.starData.index] != 6)
+            if (MoreMegaStructure.GetMegaType(MoreMegaStructure.curDysonSphere.starData.index) != 6)
                 return;
 
             int[] curDatas = StarCannon.GetStarCannonProperties(MoreMegaStructure.curDysonSphere);
@@ -398,7 +392,7 @@ namespace MoreMegaStructure
             if (curEnergyPerSec < 0)
             {
                 curEnergyPerSec = 0;
-                MoreMegaStructure.SpConsumePowText.text = "请拆除接收站".Translate();
+                if (MoreMegaStructure.SpConsumePowText != null) MoreMegaStructure.SpConsumePowText.text = "请拆除接收站".Translate();
             }
             long nextLevelEnergyRequire =  StarCannon.energyPerTickRequiredByLevel[curDatas[0] + 1] * 60L;
             int chargingTimeNeed = curDatas[3] / 3600; //以分钟计

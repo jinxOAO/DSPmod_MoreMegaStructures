@@ -1,12 +1,8 @@
 ﻿using System.Collections.Generic;
 using UnityEngine;
-using HarmonyLib;
-using System.Collections.Concurrent;
 using UnityEngine.UI;
 using System.IO;
-using System.Security.Cryptography;
 using System;
-using static UnityEngine.EventSystems.EventTrigger;
 
 namespace MoreMegaStructure
 {
@@ -32,7 +28,6 @@ namespace MoreMegaStructure
 		public static List<int> fireRangeByLevel = new List<int> { 0, 9999, 9999, 9999, 9999, 9999 }; //射程，以光年计
 		public static List<int> damageReductionPerLyByLevel = new List<int> { 3, 3, 2, 1, 0, 0 }; //每光年伤害衰减的百分比
         public static List<int> maxFireDurationByLevel = new List<int> { 0, 7200, 7200, 10800, 18000, 60000 }; // 一次开火最大持续时间
-        public static ConcurrentDictionary<int, int> noExplodeBullets = new ConcurrentDictionary<int, int>();
         public static List<VectorLF3> laserThickerPosDelta = new List<VectorLF3>();
         public static int damageSlice = 7; // 一个特殊的数值用于标明伤害来自于恒星炮，此外这个数值影响护甲的实际计算比例
 
@@ -62,7 +57,7 @@ namespace MoreMegaStructure
         public static float rotateSpeedScale = 1;
         public static List<int> currentTargetIds;
 
-        //下面属性可能根据戴森球等级有变化，但并不需要存档        
+        //下面属性可能根据戴森球等级有变化，但并不需要存档
         public static int starCannonLevel = 1; //恒星炮建造的所属阶段（等级），即完成度
         public static int damagePerTick = 4000; //每tick伤害
         public static int damageReductionPerLy = 0; // 每光年损失的伤害百分比
@@ -78,15 +73,16 @@ namespace MoreMegaStructure
         // 其他运行时参数
         public static SpaceSector spaceSector; // 每次读档更新
         public static bool needReAlign = false; // 每次读档置为true，因为发现了瞄准过程中读档会读不到各个壳层的正在旋转的数据，所以如果读档时发现state为align则进行一次新的对齐操作
-        public static float chargeSpeedFactorByTCFV = 1; // 深空来敌元驱动聚能环加速充能速度
-        public static float damageFactorByTCFV = 1; // 深空来敌增伤
+        internal static float chargeSpeedFactorByTCFV = 1; // 深空来敌元驱动聚能环加速充能速度
+        internal static float damageFactorByTCFV = 1; // 深空来敌增伤
 
         //每帧更新不需要存档
         public static int starCannonStarIndex = -1; //恒星炮所在恒星的index，每帧更新
 
         public static void InitBeforeLoad()
         {
-            noExplodeBullets = new ConcurrentDictionary<int, int>();
+            needReAlign = false;
+            currentTargetStarIndex = -1;
             layerRotateSpeed = new List<double>();
             for (int i = 0; i < 22; i++)
             {
@@ -97,6 +93,9 @@ namespace MoreMegaStructure
             }
             starCannonStarIndex = -1;
             starCannonLevel = 0;
+            damagePerTick = 0;
+            chargingTimeNeed = 0;
+            rotateSpeedScale = 1;
             time = 0;
             endAimTime = 0;
             state = EStarCannonState.Standby;
@@ -144,7 +143,7 @@ namespace MoreMegaStructure
         /// </summary>
         public static void RefreshStarCannonProperties()
         {
-            if (starCannonStarIndex >= 0 && starCannonStarIndex < MoreMegaStructure.MegaArrayLength && MoreMegaStructure.StarMegaStructureType[starCannonStarIndex] == 6 && starCannonStarIndex < GameMain.galaxy.starCount)
+            if (starCannonStarIndex >= 0 && starCannonStarIndex < GameMain.galaxy.starCount && MoreMegaStructure.GetMegaType(starCannonStarIndex) == 6)
             {
                 int[] res = GetStarCannonProperties(GameMain.data.dysonSpheres[starCannonStarIndex]);
                 starCannonLevel = res[0];
@@ -153,6 +152,7 @@ namespace MoreMegaStructure
                 maxRange = res[4];
                 damageReductionPerLy = res[5];
                 maxFireDuration = res[6];
+                if (res[3] == 0 && (state == EStarCannonState.Cooldown || state == EStarCannonState.Recharge)) return;
                 if(chargingTimeNeed != res[3]) // 正在冷却中/充能中的炮，按剩余时间比例修改充能时间（因为正在充能的时候阶段改变了，充能时间也改变了）
                 {
                     if (state == EStarCannonState.Cooldown)
@@ -163,7 +163,7 @@ namespace MoreMegaStructure
                     }
                     else if (state == EStarCannonState.Recharge)
                     {
-                        time = (int)(time * 1.0 / chargingTimeNeed * res[3]);
+                        time = chargingTimeNeed > 0 ? (int)(time * 1.0 / chargingTimeNeed * res[3]) : -res[3];
                         chargingTimeNeed = res[3];
                     }
                     else
@@ -200,16 +200,16 @@ namespace MoreMegaStructure
 				damagePerTick += (int)((cannonEnergy - energyPerTickRequiredByLevel[5]) * 1.0 / 1000000.0 * bonusDpsPerMW);
             }
             if (damageFactorByTCFV != 1)
-                damagePerTick = (int)(damagePerTick * damageFactorByTCFV);
+                damagePerTick = (int)Math.Min(int.MaxValue, damagePerTick * (double)damageFactorByTCFV);
             int realChargeTick = chargeTickByLevel[level];
             if (chargeSpeedFactorByTCFV > 0)
-                realChargeTick = (int)(realChargeTick / chargeSpeedFactorByTCFV);
+                realChargeTick = (int)Math.Min(int.MaxValue / 2, Math.Max(level == 0 ? 0 : 1, realChargeTick / (double)chargeSpeedFactorByTCFV));
             return new int[] { level, damagePerTick, maxAimCountByLevel[level], realChargeTick, fireRangeByLevel[level], damageReductionPerLyByLevel[level], maxFireDurationByLevel[level] };
         }
 
         public static void OnFireButtonClick()
         {
-            starCannonStarIndex = MoreMegaStructure.GetStarCannonBuiltIndex();
+            starCannonStarIndex = ResolveCannonStarIndex();
             RefreshStarCannonProperties();
             if(starCannonStarIndex < 0)
             {
@@ -226,91 +226,19 @@ namespace MoreMegaStructure
                 return;
             if (state == EStarCannonState.Standby) // 准备开火
             {
-                bool canFire = false;
-
-                if (starmap.focusPlanet != null || starmap.focusStar != null)
+                var target = starmap.focusPlanet?.planet?.star ?? starmap.focusStar?.star;
+                var hive = target == null ? starmap.focusHive?.hive : null;
+                if (target == null && hive == null)
                 {
-                    StarData star = starmap.focusPlanet?.planet?.star;
-                    if (star == null)
-                        star = starmap.focusStar.star;
-                    currentTargetStarIndex = star.index;
-                    if (currentTargetStarIndex == starCannonStarIndex)
-                    {
-                        UIRealtimeTip.Popup("恒星炮不能向自身所在星系开火！".Translate());
-                        currentTargetStarIndex = 0;
-                        return;
-                    }
-                    ForceRealizeHivesInStar(currentTargetStarIndex); // 远程开火前强制实例化目标星系全部巢穴，必须在寻敌之前
-                    SkillTarget currentTarget = SearchNextTarget();
-                    priorTargetHiveOriAstroId = currentTarget.astroId;
-                    currentTargetIds = new List<int>();
-                    
-                    if(CheckAndSearchAllTargets())
-                        canFire = true;
-                    else
-                        UIRealtimeTip.Popup("目标无法定位警告".Translate());
+                    target = starmap.mouseHoverPlanet?.planet?.star ?? starmap.mouseHoverStar?.star;
+                    if (target == null) hive = starmap.mouseHoverHive?.hive;
                 }
-                else if(starmap.focusHive != null && starmap.focusHive.hive.starData.index >= 0)
-                {
-                    currentTargetStarIndex = starmap.focusHive.hive.starData.index;
-                    if (currentTargetStarIndex == starCannonStarIndex)
-                    {
-                        UIRealtimeTip.Popup("恒星炮不能向自身所在星系开火！".Translate());
-                        currentTargetStarIndex = 0;
-                        return;
-                    }
-                    priorTargetHiveOriAstroId = starmap.focusHive.hive.hiveAstroId;
-                    ForceRealizeHivesInStar(currentTargetStarIndex); // 远程开火前强制实例化目标星系全部巢穴，必须在寻敌之前
-                    SkillTarget currentTarget = SearchNextTarget();
-                    currentTargetIds = new List<int>();
-                    if (CheckAndSearchAllTargets())
-                        canFire = true;
-                    else
-                        UIRealtimeTip.Popup("目标无法定位警告".Translate());
-                }
-                else if(starmap.mouseHoverPlanet != null || starmap.mouseHoverStar != null)
-                {
-                    StarData star = starmap.mouseHoverPlanet?.planet?.star;
-                    if (star == null)
-                        star = starmap.mouseHoverStar.star;
-                    currentTargetStarIndex = star.index;
-                    if (currentTargetStarIndex == starCannonStarIndex)
-                    {
-                        UIRealtimeTip.Popup("恒星炮不能向自身所在星系开火！".Translate());
-                        currentTargetStarIndex = 0;
-                        return;
-                    }
-                    ForceRealizeHivesInStar(currentTargetStarIndex); // 远程开火前强制实例化目标星系全部巢穴，必须在寻敌之前
-                    SkillTarget currentTarget = SearchNextTarget();
-                    priorTargetHiveOriAstroId = currentTarget.astroId;
-                    currentTargetIds = new List<int>();
-
-                    if (CheckAndSearchAllTargets())
-                        canFire = true;
-                    else
-                        UIRealtimeTip.Popup("目标无法定位警告".Translate());
-                }
-                else if (starmap.mouseHoverHive != null)
-                {
-                    currentTargetStarIndex = starmap.mouseHoverHive.hive.starData.index;
-                    if (currentTargetStarIndex == starCannonStarIndex)
-                    {
-                        UIRealtimeTip.Popup("恒星炮不能向自身所在星系开火！".Translate());
-                        currentTargetStarIndex = 0;
-                        return;
-                    }
-                    priorTargetHiveOriAstroId = starmap.mouseHoverHive.hive.hiveAstroId;
-                    ForceRealizeHivesInStar(currentTargetStarIndex); // 远程开火前强制实例化目标星系全部巢穴，必须在寻敌之前
-                    currentTargetIds = new List<int>();
-                    if (CheckAndSearchAllTargets())
-                        canFire = true;
-                    else
-                        UIRealtimeTip.Popup("目标无法定位警告".Translate());
-                }
-                if (canFire)
-                {
-                    StartAiming();
-                }
+                target = target ?? hive?.starData;
+                if (target == null) return;
+                if (target.index == starCannonStarIndex)
+                    UIRealtimeTip.Popup("恒星炮不能向自身所在星系开火！".Translate());
+                else if (!TryFire(target.index, hive?.hiveAstroId ?? -1))
+                    UIRealtimeTip.Popup("目标无法定位警告".Translate());
             }
             else if (state == EStarCannonState.Cooldown)
             {
@@ -354,7 +282,7 @@ namespace MoreMegaStructure
                         {
                             //state = EStarCannonState.Switch;
                         }
-                    }                    
+                    }
                 }
                 else if(starmap.mouseHoverHive != null)
                 {
@@ -380,14 +308,14 @@ namespace MoreMegaStructure
 
         public static void AddNewLaser(VectorLF3 uBegin, VectorLF3 uEnd, int targetId, int damage, int life)
         {
-            if (targetId == 0) 
+            if (targetId == 0)
                 return;
             if (targetId >= spaceSector.enemyPool.Length || targetId <= 0)
                 return;
             ref EnemyData ptr0 = ref spaceSector.enemyPool[targetId];
-            if (ptr0.id <= 0) 
+            if (ptr0.id <= 0)
                 return;
-             
+
             ref SpaceLaserOneShot ptr = ref spaceSector.skillSystem.dfsTowerLasers.Add();
             ptr.astroId = starCannonStarIndex * 100;
             ptr.hitIndex = 32;
@@ -437,7 +365,7 @@ namespace MoreMegaStructure
             {
                 return CheckRelay(ref ptr0);
             }
-        
+
             return true;
         }
 
@@ -503,7 +431,7 @@ namespace MoreMegaStructure
             {
                 // 此处不对优先的巢穴id做特殊判断，当玩家锁定优先巢穴id时，清空currentTargetIds重新寻找目标
                 if (!CheckTarget(currentTargetIds[i]))
-                { 
+                {
                     currentTargetIds.RemoveAt(i);
                     count--;
                 }
@@ -520,7 +448,7 @@ namespace MoreMegaStructure
             for (int i = 0; i < left; i++)
             {
                 SkillTarget ptr = SearchNextTarget();
-                if (ptr.id > 0) 
+                if (ptr.id > 0)
                 {
                     currentTargetIds.Add(ptr.id);
                 }
@@ -615,7 +543,7 @@ namespace MoreMegaStructure
             return done;
         }
 
-      
+
 
         /// <summary>
         /// 根据当前瞄准的星系和是否有优先瞄准的黑雾巢穴的设定，返回下一个合法目标
@@ -623,6 +551,7 @@ namespace MoreMegaStructure
         /// <returns></returns>
         public static SkillTarget SearchNextTarget()
         {
+            using var search = MmsProfiler.Detail(MmsProfiler.Search);
             SkillTarget skillTarget = default(SkillTarget);
             if (currentTargetStarIndex < 0 || currentTargetStarIndex >= GameMain.galaxy.starCount)
                 return skillTarget;
@@ -706,7 +635,7 @@ namespace MoreMegaStructure
             if (skillTarget.id == 0 && priorTargetHiveOriAstroId >= -1)
             {
                 if (priorTargetHiveOriAstroId >= 0)
-                    priorTargetHiveOriAstroId = -1; 
+                    priorTargetHiveOriAstroId = -1;
                 else
                     priorTargetHiveOriAstroId = -2;
                 skillTarget = SearchNextTarget();
@@ -768,82 +697,143 @@ namespace MoreMegaStructure
             //if (Relic.HaveRelic(2, 9)) rechargeSpeed += 0.5f;
             //if (Relic.HaveRelic(3, 13)) rechargeSpeed += 1.75f;
             time = -cooldownTimeNeed - (int)(chargingTimeNeed * 1.0f / rechargeSpeed);
-            noExplodeBullets.Clear();
-            if(MoreMegaStructure.developerMode)
+        }
+
+        /// <summary>返回当前规划为恒星炮的恒星下标，未规划时返回 -1。</summary>
+        public static int ResolveCannonStarIndex()
+        {
+            if (GameMain.galaxy == null || GameMain.galaxy.stars == null)
+                return -1;
+            int starCount = GameMain.galaxy.starCount;
+            for (int i = 0; i < starCount; i++)
             {
-                state = EStarCannonState.Standby;
-                time = 0;
+                if (MoreMegaStructure.GetMegaType(i) == 6)
+                    return i;
+            }
+            return -1;
+        }
+
+        /// <summary>供战斗服务调用：校验目标星系与巢穴后，按星图开火同一套流程进入瞄准与开火。</summary>
+        internal static bool TryFire(int targetStarIndex, int hiveAstroId)
+        {
+            starCannonStarIndex = ResolveCannonStarIndex();
+            RefreshStarCannonProperties();
+            if (starCannonStarIndex < 0 || starCannonLevel <= 0)
+                return false;
+            if (state != EStarCannonState.Standby)
+                return false;
+            if (targetStarIndex < 0 || targetStarIndex >= GameMain.galaxy.starCount || targetStarIndex == starCannonStarIndex)
+                return false;
+            if (spaceSector == null) return false;
+            if (hiveAstroId != -1)
+            {
+                int hive = hiveAstroId - 1000000;
+                if ((uint)hive >= (uint)spaceSector.dfHivesByAstro.Length || spaceSector.dfHivesByAstro[hive]?.starData?.index != targetStarIndex)
+                    return false;
+            }
+            currentTargetIds.Clear();
+            currentTargetStarIndex = targetStarIndex;
+            priorTargetHiveOriAstroId = hiveAstroId >= 0 ? hiveAstroId : -1;
+            ForceRealizeHivesInStar(currentTargetStarIndex);
+            if (hiveAstroId < 0) priorTargetHiveOriAstroId = SearchNextTarget().astroId;
+            if (!CheckAndSearchAllTargets())
+                return false;
+            StartAiming();
+            return true;
+        }
+
+        /// <summary>供战斗服务设置充能速度与伤害倍率。</summary>
+        internal static void SetBattleFactors(float chargeSpeedFactor, float damageFactor)
+        {
+            chargeSpeedFactorByTCFV = chargeSpeedFactor > 0 ? chargeSpeedFactor : 1f;
+            damageFactorByTCFV = damageFactor > 0 ? damageFactor : 1f;
+        }
+
+        /// <summary>供战斗服务调整冷却时长（tick），冷却中的恒星炮保持已消耗的冷却进度。</summary>
+        internal static void SetCooldownTimeNeed(int ticks)
+        {
+            ticks = Math.Max(0, Math.Min(int.MaxValue / 2, ticks));
+            if (ticks == cooldownTimeNeed)
+                return;
+            int elapsed = cooldownTimeNeed + time + chargingTimeNeed;
+            cooldownTimeNeed = ticks;
+            if (state == EStarCannonState.Cooldown)
+            {
+                time = -Math.Max(0, cooldownTimeNeed - elapsed) - chargingTimeNeed;
             }
         }
 
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(DysonSphere), "GameTick")]
-        public static void StarCannonUpdate(ref DysonSphere __instance, long gameTick)
+        /// <summary>供战斗服务调整当前冷却/充能剩余时间（tick，正数缩短剩余时间），不会越过当前阶段。</summary>
+        internal static void AdjustCooldown(int deltaTicks)
         {
-            if (__instance == null || __instance.layersIdBased == null)
+            if (deltaTicks == 0)
+                return;
+            if (state == EStarCannonState.Cooldown)
+            {
+                time = (int)Math.Max(-cooldownTimeNeed - chargingTimeNeed, Math.Min(-chargingTimeNeed, (long)time + deltaTicks));
+            }
+            else if (state == EStarCannonState.Recharge)
+            {
+                time = (int)Math.Max(-chargingTimeNeed, Math.Min(0, (long)time + deltaTicks));
+            }
+        }
+
+        /// <summary>由巨构描述符在戴森球更新后调用，推进恒星炮状态机、充能瞄准开火与激光特效。</summary>
+        public static void OnGameTick(DysonSphere sphere, long gameTick)
+        {
+            if (sphere == null || sphere.layersIdBased == null)
                 return;
 
-            int starIndex = __instance.starData.index;
-            if (starIndex >= MoreMegaStructure.MegaArrayLength)
+            int starIndex = sphere.starData.index;
+            if (starIndex < 0 || starIndex >= GameMain.galaxy.starCount)
                 return;
 
-            if (MoreMegaStructure.StarMegaStructureType[starIndex] != 6 )
-                return;
-
-            if (__instance.energyGenCurrentTick < 10000)
+            if (MoreMegaStructure.GetMegaType(starIndex) != 6)
                 return;
 
             RefreshStarCannonProperties();
-            starCannonStarIndex = starIndex;
+            if (sphere.energyGenCurrentTick < 10000) return;
 
-            //bool targetChanged = false;
             if (state == EStarCannonState.Standby)
                 return;
 
-            MMSCPU.BeginSampleSafe(ECpuWorkEntryExtended.MoreMegaStructure);
-            MMSCPU.BeginSampleSafe(ECpuWorkEntryExtended.StarCannon);
             if (state != EStarCannonState.Recharge)
             {
-                MMSCPU.BeginSampleSafe(ECpuWorkEntryExtended.EnemySearch);
                 if (state == EStarCannonState.Align || state == EStarCannonState.Heat)
                 {
                     if (!CheckAndSearchAllTargets(gameTick))
                     {
                         UIRealtimeTip.Popup("目标无法定位警告".Translate());
                         StopFiring();
-                    }                    
+                    }
                 }
                 else if(state == EStarCannonState.Fire || state == EStarCannonState.Aim || state == EStarCannonState.Switch)
                 {
                     if (!CheckAndSearchAllTargets(gameTick))
-                        StopFiring();                    
+                        StopFiring();
                 }
-                MMSCPU.EndSampleSafe(ECpuWorkEntryExtended.EnemySearch);
+                using var attack = MmsProfiler.Detail(MmsProfiler.Attack);
                 // 根据目标恒星位置计算锁定方向信息
-                MMSCPU.BeginSampleSafe(ECpuWorkEntryExtended.AttackLogic);
                 VectorLF3 targetUPos;
                 if(currentTargetStarIndex < 0 || currentTargetStarIndex >= GameMain.galaxy.starCount)
                 {
                     StopFiring();
 
-                    MMSCPU.EndSampleSafe(ECpuWorkEntryExtended.AttackLogic);
-                    MMSCPU.EndSampleSafe(ECpuWorkEntryExtended.StarCannon);
-                    MMSCPU.EndSampleSafe(ECpuWorkEntryExtended.MoreMegaStructure);
                     return;
                 }
                 targetUPos = GameMain.galaxy.stars[currentTargetStarIndex].uPosition;
 
-                VectorLF3 direction = (targetUPos - __instance.starData.uPosition) * reverseDirection;
+                VectorLF3 direction = (targetUPos - sphere.starData.uPosition) * reverseDirection;
                 VectorLF3 vert = new VectorLF3(0, 0, 1);
                 if (direction.z != 0)
                     vert = new VectorLF3(1, 1, (-direction.x - direction.y) / direction.z);
                 Quaternion final = Quaternion.LookRotation(vert, direction);
                 // 操作每一个壳层的旋转、瞄准等
-                for (int i = 0; i < __instance.layersIdBased.Length; i++)
+                for (int i = 0; i < sphere.layersIdBased.Length; i++)
                 {
-                    if (__instance.layersIdBased[i] != null)
+                    if (sphere.layersIdBased[i] != null)
                     {
-                        DysonSphereLayer layer = __instance.layersIdBased[i];
+                        DysonSphereLayer layer = sphere.layersIdBased[i];
 
                         if (state == EStarCannonState.Align && (time <= 1 || needReAlign)) //原本第二个条件是是time==0，但可能会出现不进行瞄准动画的问题，因此改成了<=1，大不了瞄准两次
                         {
@@ -880,8 +870,7 @@ namespace MoreMegaStructure
                             {
                                 laserIntensity = maxSideLaserIntensity;
                             }
-                            LaserEffect3(__instance, gameTick, laserIntensity, targetUPos);
-                            LaserEffect2(__instance, gameTick, targetUPos);
+                            LaserEffect3(sphere, gameTick, laserIntensity, targetUPos);
                         }
                     }
                 }
@@ -911,19 +900,19 @@ namespace MoreMegaStructure
                         centerStarUPos = GameMain.galaxy.StarById(currentTargetStarIndex + 1).uPosition;
                     int count = Mathf.Min(maxAimCount, currentTargetIds.Count);
                     // 记录恒星身份 index, 交给独立渲染器在现实视角按"当前星系(localStar)"直接比对来叠加同源 bullet(遮挡正确); 全程空判断防报错
-                    int fireStarIdx = (__instance.starData != null) ? __instance.starData.index : -1;
+                    int fireStarIdx = (sphere.starData != null) ? sphere.starData.index : -1;
                     int targetStarIdx = (currentTargetStarIndex >= 0 && currentTargetStarIndex < GameMain.galaxy.starCount
                         && GameMain.galaxy.stars[currentTargetStarIndex] != null)
                         ? GameMain.galaxy.stars[currentTargetStarIndex].index : -1;
                     // 主光束近端渲染长度 L = 2×该端恒星"最大戴森壳半径"。源码最大壳半径 = dysonRadius*40000*2 (UIStatisticsDysonDetailPanel/DysonSphereStatPlan), 故 L = dysonRadius*160000。各星系各算各的, 交由渲染器在绘制前现场裁剪
-                    float fireShellLen = (__instance.starData != null) ? __instance.starData.dysonRadius * 160000f : 0f;
+                    float fireShellLen = (sphere.starData != null) ? sphere.starData.dysonRadius * 160000f : 0f;
                     float targetShellLen = (currentTargetStarIndex >= 0 && currentTargetStarIndex < GameMain.galaxy.starCount
                         && GameMain.galaxy.stars[currentTargetStarIndex] != null)
                         ? GameMain.galaxy.stars[currentTargetStarIndex].dysonRadius * 160000f : 0f;
                     float ratio = 1.0f;
                     if(damageReductionPerLy > 0)
                     {
-                        float reduce = (float)(__instance.starData.uPosition - (VectorLF3)centerStarUPos).magnitude / 40000 / 60 * damageReductionPerLy / 100;
+                        float reduce = (float)(sphere.starData.uPosition - (VectorLF3)centerStarUPos).magnitude / 40000 / 60 * damageReductionPerLy / 100;
                         if (reduce > 0.8f)
                             reduce = 0.8f;
                         ratio = 1.0f - reduce;
@@ -967,7 +956,7 @@ namespace MoreMegaStructure
                     // 不再往任何 DysonSwarm 灌太阳帆，因此隐藏戴森云渲染、或正在查看别的星系时都能显示，且大幅省性能）
                     StarCannonLaserRenderer.EnsureHost();
                     int beamLevel = Mathf.Max(1, renderLevel);
-                    StarCannonLaserRenderer.AddBeam(1, __instance.starData.uPosition, targetUPos,
+                    StarCannonLaserRenderer.AddBeam(1, sphere.starData.uPosition, targetUPos,
                         StarCannonLaserRenderer.DefaultColor,
                         StarCannonLaserRenderer.baseBulletCount * beamLevel,
                         StarCannonLaserRenderer.defaultMuzzleRadius * beamLevel,
@@ -978,7 +967,6 @@ namespace MoreMegaStructure
                         beginShellLen: fireShellLen,
                         endShellLen: targetShellLen);
                 }
-                MMSCPU.EndSampleSafe(ECpuWorkEntryExtended.AttackLogic);
             }
 
             // 状态计时结算与转换
@@ -1006,55 +994,6 @@ namespace MoreMegaStructure
                 state = EStarCannonState.Standby;
                 time = 0;
             }
-            MMSCPU.EndSampleSafe(ECpuWorkEntryExtended.StarCannon);
-            MMSCPU.EndSampleSafe(ECpuWorkEntryExtended.MoreMegaStructure);
-        }
-
-        public static void LaserEffect2(DysonSphere sphere, long gameTick, VectorLF3 targetUPos)
-        {
-            return;
-            var __instance = sphere;
-            VectorLF3 targetDirection = targetUPos - __instance.starData.uPosition;
-            VectorLF3 vertDirection = new VectorLF3(0, 0, 1);
-            //float minRadius = 99999999;
-            float maxRadius = 0;
-            int maxRadiusLayerId = 2;
-            for (int i = 2; i < 5; i++) //寻找除了第一层之外最大的壳层的id
-            {
-                if (__instance.layersIdBased[i] != null)
-                {
-                    if (__instance.layersIdBased[i].orbitRadius > maxRadius)
-                    {
-                        maxRadius = __instance.layersIdBased[i].orbitRadius;
-                        maxRadiusLayerId = i;
-                    }
-                }
-            }
-            VectorLF3 beginPointInStar = __instance.starData.uPosition;
-            for (int i = 1; i < 5; i++)
-            {
-                if (__instance.layersIdBased[i] != null && renderLevel >= 2 && (i == 1 || i == maxRadiusLayerId || renderLevel >= 3)) //renderLevel = 2的时候只有第1层和半径最大层有光效。renderLevel=3则前五层都有。
-                {
-                    DysonSphereLayer layer = __instance.layersIdBased[i];
-                    for (int j = 0; j < layer.nodeCursor; j++)
-                    {
-                        if (layer.nodePool[j] == null)
-                            continue;
-                        VectorLF3 endPByNode = layer.NodeUPos(layer.nodePool[j]);
-                        int bulletIndex = __instance.swarm.AddBullet(new SailBullet
-                        {
-                            maxt = 0.01f,
-                            lBegin = __instance.starData.uPosition,
-                            uEndVel = targetUPos,
-                            uBegin = beginPointInStar,
-                            uEnd = endPByNode
-                        }, 0);
-                        __instance.swarm.bulletPool[bulletIndex].state = 0;
-                        //noExplodeBullets.AddOrUpdate(bulletIndex, 1, (x, y) => 1);
-                    }
-                }
-            }
-
         }
 
         //其他效果3，集束激光效果，类似1，但是起点是层1的随机12个node，因此推荐层1只造12个node。而终点在炮口前方。
@@ -1121,101 +1060,6 @@ namespace MoreMegaStructure
             //Compensate12LaserDamage();
         }
 
-        /// <summary>
-        /// 阻止子弹粒子的爆炸特效，提高帧率
-        /// </summary>
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
-        public static void PreventBulletExplodeEffect()
-        {
-            if ((int)state < 3 && (int)state > -2) return;
-            DysonSwarm swarm = GameMain.data.dysonSpheres[starCannonStarIndex]?.swarm;
-            if (swarm == null) return;
-            if (swarm.bulletPool == null) return;
-            // 只有真正要干活的路径才计费（前面的守卫都在计时窗口之外）。
-            // 这段属于开炮期间的特效结算，此前完全没有被计费，因此挂在"PF激光渲染与特效"下，
-            // 并按 恒星炮 -> 巨构总览 的顺序补齐父括号，保证父项始终包得住子项。
-            CpuHandle hMms = MMSCPU.BeginSampleSafe(ECpuWorkEntryExtended.MoreMegaStructure);
-            CpuHandle hCannon = MMSCPU.BeginSampleSafe(ECpuWorkEntryExtended.StarCannon);
-            CpuHandle hRender = MMSCPU.BeginSampleSafe(ECpuWorkEntryExtended.StarCannonRender);
-            try
-            {
-                foreach (var item in noExplodeBullets.Keys)
-                {
-                    if (noExplodeBullets[item] > 0 && swarm.bulletPool.Length > item)
-                    {
-                        if (swarm.bulletPool[item].id != 0 && swarm.bulletPool[item].t >= swarm.bulletPool[item].maxt)
-                        {
-                            swarm.RemoveBullet(item);
-                            int rm;
-                            noExplodeBullets.TryRemove(item, out rm);
-                        }
-                    }
-                }
-            }
-            finally
-            {
-                MMSCPU.EndSampleSafe(hRender);
-                MMSCPU.EndSampleSafe(hCannon);
-                MMSCPU.EndSampleSafe(hMms);
-            }
-        }
-
-
-        ///// <summary>
-        ///// 仅供测试 3901 3902
-        ///// </summary>
-
-        //[HarmonyPrefix]
-        //[HarmonyPatch(typeof(PlanetFactory), "Init")]
-        //public static bool PlanetFactoryInitPrefix(ref PlanetFactory __instance, GameData _gameData, PlanetData _planet, int _index)
-        //{
-        //    Utils.Log($"Init planet factory {__instance.planet == null} and {__instance.planet?.factory}, _planet{_planet.id}");
-
-        //    Utils.Log($"Before data is {_planet?.modData?.Length}, is null?{_planet.modData == null}");
-        //    return true;
-        //}
-        //[HarmonyPostfix]
-        //[HarmonyPatch(typeof(PlanetFactory), "Init")]
-        //public static void PlanetFactoryInitPostfix(ref PlanetFactory __instance, GameData _gameData, PlanetData _planet, int _index)
-        //{
-        //    Utils.Log($"After data is {__instance.planet == null},{_planet?.modData?.Length}, and {__instance.planet?.modData?.Length}, is null ? {__instance.planet.modData == null}");
-        //}
-        ////[HarmonyPrefix]
-        ////[HarmonyPatch(typeof(EnemyDFHiveSystem), "NotifyRelayKilled")]
-        ////public static bool NotifyRelayKilledPrefix(ref EnemyDFHiveSystem __instance, ref EnemyData enemy)
-        ////{
-        ////    DFRelayComponent dfrelayComponent = __instance.relays.buffer[enemy.dfRelayId];
-        ////    if (dfrelayComponent != null && dfrelayComponent.id == enemy.dfRelayId)
-        ////    {
-        ////        __instance.relayNeutralizedCounter++;
-        ////        if (dfrelayComponent.baseState == 1 && dfrelayComponent.stage == 2)
-        ////        {
-        ////            PlanetData planetData = __instance.sector.galaxy.PlanetById(dfrelayComponent.targetAstroId);
-        ////            Utils.Log($"planet data is null? {planetData == null}");
-        ////            if(planetData != null )
-        ////            {
-        ////                Utils.Log($"factory is null? {planetData.factory == null}");
-        ////                if (planetData.factory != null )
-        ////                {
-        ////                    Utils.Log($"its planet id is {planetData.factory.planet?.id}, while true id is {planetData.id}");
-        ////                }
-        ////            }
-        ////            if (planetData != null)
-        ////            {
-        ////                PlanetFactory orCreateFactory = __instance.gameData.GetOrCreateFactory(planetData);
-        ////                __instance.sector.galaxy.astrosFactory[dfrelayComponent.targetAstroId] = orCreateFactory;
-        ////                if (orCreateFactory != null)
-        ////                {
-        ////                    dfrelayComponent.RealizePlanetBase(__instance.sector);
-        ////                }
-        ////            }
-        ////        }
-        ////    }
-        ////    return false;
-        ////}
-
-
         public static void Import(BinaryReader r)
         {
             InitBeforeLoad();
@@ -1229,6 +1073,13 @@ namespace MoreMegaStructure
             for (int i = 0; i < c; i++)
             {
                 currentTargetIds.Add(r.ReadInt32());
+            }
+            // 新档保留上次结算的充能总时长，恢复修饰器时按相同进度折算剩余时间。
+            if (MoreMegaStructure.savedModVersion >= MoreMegaStructure.SaveVersion) chargingTimeNeed = r.ReadInt32();
+            else if (state == EStarCannonState.Cooldown || state == EStarCannonState.Recharge)
+            {
+                int index = ResolveCannonStarIndex();
+                if (index >= 0) chargingTimeNeed = GetStarCannonProperties(GameMain.data.dysonSpheres[index])[3];
             }
             InitAfterLoad();
         }
@@ -1247,6 +1098,7 @@ namespace MoreMegaStructure
             {
                 w.Write(currentTargetIds[i]);
             }
+            w.Write(chargingTimeNeed);
         }
 
         public static void IntoOtherSave()

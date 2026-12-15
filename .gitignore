@@ -88,3 +88,6 @@ MoreMegaStructure/MoreMegaStructure/obj/Debug/
 /_curltrace*.txt
 /_tokcheck.ps1
 /_*.*
+
+# Local migration drafts and build logs
+/.codex/

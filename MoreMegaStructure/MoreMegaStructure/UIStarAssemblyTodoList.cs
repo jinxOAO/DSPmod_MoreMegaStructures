@@ -1,13 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Reflection;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.Windows;
 
 namespace MoreMegaStructure
 {
@@ -206,7 +202,6 @@ namespace MoreMegaStructure
             // 反过来则 m_Text 相等时 SetText 会整段早退，颜色改完没人重算，显示会残留上一次的。
             todoListInput.SetCharColorValues(colors);
             todoListInput.SetTextWithoutNotify(content);
-            host.HandleRectSize();
             todoListInput.CalculateColorText(false);
             todoListInput.ForceLabelUpdate();
         }
@@ -289,11 +284,15 @@ namespace MoreMegaStructure
 
         private static short[] ReadShortArray(BinaryReader r)
         {
-            int n = r.ReadInt32();
-            if (n <= 0) return null;
-            if (n > 65536) n = 65536;              // 坏档兜底：宁可信其小，避免按垃圾长度分配
+            int rawLen = r.ReadInt32();
+            if (rawLen <= 0) return null;
+            int n = Math.Min(rawLen, 65536);              // 坏档兜底：只保留上限内的颜色数据，同时保持读流位置
             short[] a = new short[n];
-            for (int i = 0; i < n; i++) a[i] = r.ReadInt16();
+            for (int i = 0; i < rawLen; i++)
+            {
+                short v = r.ReadInt16();
+                if (i < n) a[i] = v;
+            }
             return a;
         }
 
@@ -311,13 +310,13 @@ namespace MoreMegaStructure
             {
                 int totalLen = r.ReadInt32();
                 if (totalLen < 0) totalLen = 0;
-                if (totalLen > GameMain.galaxy.starCount) totalLen = GameMain.galaxy.starCount;   // 坏档兜底，绝不按垃圾长度狂读
+                int starCount = GameMain.galaxy != null ? GameMain.galaxy.starCount : 0;
                 for (int i = 0; i < totalLen; i++)
                 {
                     int starIndex = r.ReadInt32();
                     string str = r.ReadString();
                     short[] colors = ReadShortArray(r);
-                    if (starIndex >= 0 && starIndex < GameMain.galaxy.starCount)
+                    if (starIndex >= 0 && starIndex < starCount)
                     {
                         TodoEntry e = new TodoEntry();
                         e.content = str;
@@ -334,16 +333,17 @@ namespace MoreMegaStructure
             if (todoListInput != null && todoListInput.isFocused && _loadingStarIndex >= 0)
                 SaveCurrent(todoListInput.text);
 
+            int starCount = GameMain.galaxy != null ? GameMain.galaxy.starCount : 0;
             int totalLen = 0;
             foreach (var todo in todos)
             {
-                if (todo.Value.content != null && todo.Value.content.Length > 0)
+                if (todo.Key >= 0 && todo.Key < starCount && todo.Value.content != null && todo.Value.content.Length > 0)
                     totalLen++;
             }
             w.Write(totalLen);
             foreach (var todo in todos)
             {
-                if (todo.Value.content != null && todo.Value.content.Length > 0)
+                if (todo.Key >= 0 && todo.Key < starCount && todo.Value.content != null && todo.Value.content.Length > 0)
                 {
                     w.Write(todo.Key);
                     w.Write(todo.Value.content);

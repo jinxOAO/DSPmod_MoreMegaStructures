@@ -1,32 +1,23 @@
-﻿using BepInEx;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using BepInEx.Bootstrap;
+using DSPCore;
 
 namespace MoreMegaStructure
 {
-
-    [BepInDependency("kumor.plugin.CustomCreateBirthStar")]
-    [BepInPlugin("Gnimaerd.DSP.plugin.MMSCCBSCompat", "MMSCCBSCompat", "1.0")]
-    public class CustomCreateBirthStarCompat : BaseUnityPlugin
+    internal static class LogisticShipBugCompat
     {
-        public static bool enabled = false;
-        public void Awake()
-        {
-            enabled = true;
-        }
-    }
+        private const string CustomBirthStar = "kumor.plugin.CustomCreateBirthStar";
+        private const string GalacticScale = "dsp.galactic-scale.2";
+        private static bool installed;
 
-    [BepInDependency("dsp.galactic-scale.2")]
-    [BepInPlugin("Gnimaerd.DSP.plugin.MMSGS2Compat", "MMSGS2Compat", "1.0")]
-    public class GalacticScaleCompat : BaseUnityPlugin
-    {
-        public static bool enabled = false;
-        public void Awake()
+        internal static void Register(ModContext mod)
         {
-            enabled = true;
+            const string description = "Raise the minimum sail speed so logistics vessels can land in custom star systems.";
+            mod.PatchForPlugin("landing-protection-ccbs", CustomBirthStar, () => installed = true, description);
+            mod.PatchForPlugin("landing-protection-gs2", GalacticScale, () => installed = true, description);
         }
+
+        // 两个插件都可能在 MMS 之后启动，进入游戏时再核对一次。
+        internal static bool Enabled => MoreMegaStructure.EnableLandingProtection.Value &&
+            (installed || Chainloader.PluginInfos.ContainsKey(CustomBirthStar) || Chainloader.PluginInfos.ContainsKey(GalacticScale));
     }
 }
