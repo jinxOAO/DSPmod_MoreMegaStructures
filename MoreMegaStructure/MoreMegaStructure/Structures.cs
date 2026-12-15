@@ -160,7 +160,7 @@ namespace MoreMegaStructure
 
         private static void UpdateRemoteLimit(long time)
         {
-            if (!GameMain.isRunning) return;
+            if (DSPGame.IsMenuDemo || !GameMain.isRunning || !MMSProtos.IsReady) return;
             var package = GameMain.mainPlayer?.package;
             isRemoteReceiveingGear = package != null && (maxAutoReceiveGear >= 3000 || package.GetItemCount(MMSProtos.IntegratedComponentId) < maxAutoReceiveGear);
         }

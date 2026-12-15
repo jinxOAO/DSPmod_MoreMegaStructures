@@ -50,7 +50,13 @@ namespace MoreMegaStructure
 
         // Unity 将包内地址转为小写。保留原始 IconPath 供其他模组识别，绑定时使用挂载表的精确路径。
         internal static string Icon(string name) => Assets + name.ToLowerInvariant();
-        internal static int Item(int preferredId) => items[preferredId].ID;
+        internal static bool IsReady => items.ContainsKey(9500);
+        internal static int Item(int preferredId)
+        {
+            if (items.TryGetValue(preferredId, out var proto)) return proto.ID;
+            return keys.TryGetValue(preferredId, out var key)
+                && Protos.TryResolveItemId(MoreMegaStructure.GUID + ":" + key, out int id) ? id : 0;
+        }
         internal static int IntegratedComponentId => Item(9500);
         internal static int ExchangeStationId => Item(9512);
         internal static int AssemblyRocketId => Item(9491);
