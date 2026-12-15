@@ -667,7 +667,7 @@ namespace MoreMegaStructure
             CalcInGameDataByStarIndex(starIndex);
         }
 
-        private static bool HasProducts(RecipeProto recipe) => recipe?.Results != null && recipe.Results.Length > 0
+        internal static bool HasProducts(RecipeProto recipe) => recipe?.Results != null && recipe.Results.Length > 0
             && recipe.ResultCounts?.Length == recipe.Results.Length && recipe.Items != null && recipe.ItemCounts?.Length == recipe.Items.Length;
 
         public static void CalcInGameDataByStarIndex(int starIndex)
@@ -714,7 +714,7 @@ namespace MoreMegaStructure
                     timeSpend[starIndex][i] *= matrixTimeSpendRatio;
             }
             MmsStats.RefreshItems(starIndex);
-            if (GameMain.data.dysonSpheres[starIndex] != null)
+            if (!Multiplayer.IsClient && GameMain.data.dysonSpheres[starIndex] != null)
                 CheckSpecializeState(GameMain.data.dysonSpheres[starIndex], true);
         }
 
@@ -722,6 +722,8 @@ namespace MoreMegaStructure
  
         public static void InternalUpdate(DysonSphere __instance)
         {
+            if (Multiplayer.IsClient) return;
+            bool host = Multiplayer.IsHost;
             int starIndex = __instance.starData.index;
             if (!IsValidStar(starIndex))
                 return;
@@ -759,7 +761,7 @@ namespace MoreMegaStructure
                             flag = true;
                             break;
                         }
-                        else if (productStorage[starIndex][productId] < 10000 && productCounts[starIndex][i][pd] > 0) // 如果是写在产物里，但是实际产出是0的，则其没有满也不能作为可生产的依据（为了防止狄拉克元驱动）
+                        else if (productStorage[starIndex][productId] < (host ? AssemblyTransfer.StockLimit(starIndex, productId, 10000) : 10000) && productCounts[starIndex][i][pd] > 0) // 如果是写在产物里，但是实际产出是0的，则其没有满也不能作为可生产的依据（为了防止狄拉克元驱动）
                         {
                             flag = true;
                             break;
@@ -843,6 +845,7 @@ namespace MoreMegaStructure
                                 lock (obj)
                                 {
                                     consumeRegister[items[starIndex][i][j]] += gotItem;
+                                    if (host) AssemblySync.Record(starIndex, -items[starIndex][i][j], gotItem);
                                 }
                             }
                             if (gotItem >= itemCounts[starIndex][i][j])
@@ -891,6 +894,7 @@ namespace MoreMegaStructure
                                     lock (obj)
                                     {
                                         productRegister[products[starIndex][i][j]] += (int)(productFactor * productCounts[starIndex][i][j]);
+                                        if (host) AssemblySync.Record(starIndex, products[starIndex][i][j], (int)(productFactor * productCounts[starIndex][i][j]));
                                     }
                                 }
                             }
@@ -940,6 +944,7 @@ namespace MoreMegaStructure
                                             lock (obj)
                                             {
                                                 productRegister[products[starIndex][i][j]] += bonusProduct * productCounts[starIndex][i][j];
+                                                if (host) AssemblySync.Record(starIndex, products[starIndex][i][j], bonusProduct * productCounts[starIndex][i][j]);
                                             }
                                         }
                                     }
@@ -979,6 +984,7 @@ namespace MoreMegaStructure
                                     lock (obj)
                                     {
                                         consumeRegister[returnItemId] -= returnCount;
+                                        if (host) AssemblySync.Record(starIndex, -returnItemId, -returnCount);
                                     }
                                 }
                                 else if (consumeRegister != null && productRegister != null) // 返还的比消耗的还多，多出的视为生产
@@ -987,11 +993,13 @@ namespace MoreMegaStructure
                                     lock (obj)
                                     {
                                         consumeRegister[returnItemId] -= realConsume;
+                                        if (host) AssemblySync.Record(starIndex, -returnItemId, -realConsume);
                                     }
                                     int[] obj2 = productRegister;
                                     lock (obj2)
                                     {
                                         productRegister[returnItemId] += overReturned;
+                                        if (host) AssemblySync.Record(starIndex, returnItemId, overReturned);
                                     }
                                 }
                             }
@@ -1031,6 +1039,7 @@ namespace MoreMegaStructure
                                             lock(obj)
                                             {
                                                 productRegister[returnItemId] += overReturnCount;
+                                                if (host) AssemblySync.Record(starIndex, returnItemId, overReturnCount);
                                             }
                                         }
                                     }
@@ -1040,6 +1049,7 @@ namespace MoreMegaStructure
                                         lock (obj)
                                         {
                                             consumeRegister[returnItemId] -= returnCount;
+                                            if (host) AssemblySync.Record(starIndex, -returnItemId, -returnCount);
                                         }
                                     }
                                 }
@@ -1064,7 +1074,8 @@ namespace MoreMegaStructure
             {
                 //Utils.Log("gen" + ((int)progress[starIndex][0]).ToString());
                 if (productStorage[starIndex].ContainsKey(MMSProtos.IntegratedComponentId))
-                    productStorage[starIndex][MMSProtos.IntegratedComponentId] = Math.Min(productStorage[starIndex][MMSProtos.IntegratedComponentId] + (int)progress[starIndex][0], 10000);
+                    productStorage[starIndex][MMSProtos.IntegratedComponentId] = Math.Min(productStorage[starIndex][MMSProtos.IntegratedComponentId] + (int)progress[starIndex][0],
+                        host ? AssemblyTransfer.StockLimit(starIndex, MMSProtos.IntegratedComponentId, 10000) : 10000);
                 else
                     productStorage[starIndex][MMSProtos.IntegratedComponentId] = Math.Min((int)progress[starIndex][0], 10000);
                 if (productRegister != null)
@@ -1073,6 +1084,7 @@ namespace MoreMegaStructure
                     lock (obj)
                     {
                         productRegister[MMSProtos.IntegratedComponentId] += (int)progress[starIndex][0];
+                        if (host) AssemblySync.Record(starIndex, MMSProtos.IntegratedComponentId, (int)progress[starIndex][0]);
                     }
                 }
                 progress[starIndex][0] -= (int)progress[starIndex][0];
@@ -1083,7 +1095,8 @@ namespace MoreMegaStructure
             }
 
             // 将暂存产物全部放入星系地表的交换站，如果有远程传送需求，优先传送
-            if (MoreMegaStructure.isRemoteReceiveingGear && productStorage[starIndex][MMSProtos.IntegratedComponentId]>0)
+            if (host) AssemblyTransfer.SupplyFrom(starIndex);
+            else if (MoreMegaStructure.isRemoteReceiveingGear && productStorage[starIndex][MMSProtos.IntegratedComponentId]>0)
             {
                 try
                 {
@@ -1105,6 +1118,8 @@ namespace MoreMegaStructure
 
         public static void AutoSprayInStation(int starIndex, ref int[] consumeRegister)
         {
+            bool host = Multiplayer.IsHost;
+            if (Multiplayer.IsClient || host && !AssemblySync.SprayEnabled(starIndex)) return;
             int planetCount = GameMain.galaxy.stars[starIndex].planetCount;
             for (int i = 0; i < planetCount; i++)
             {
@@ -1166,6 +1181,7 @@ namespace MoreMegaStructure
                                                         lock (registerObj)
                                                         {
                                                             consumeRegister[proliferatorId] += needProliferator;
+                                                            if (host) AssemblySync.Record(starIndex, -proliferatorId, needProliferator);
                                                         }
                                                     }
                                                 }
@@ -1181,6 +1197,7 @@ namespace MoreMegaStructure
                                                         lock (registerObj)
                                                         {
                                                             consumeRegister[proliferatorId] += realProliferatorConsume;
+                                                            if (host) AssemblySync.Record(starIndex, -proliferatorId, realProliferatorConsume);
                                                         }
                                                     }
                                                 }
@@ -1361,7 +1378,7 @@ namespace MoreMegaStructure
                 return 0;
             if (slotNum != 0 && (!productCounts.ContainsKey(starIndex) || slotNum >= productCounts[starIndex].Count || productCounts[starIndex][slotNum].Count == 0))
                 return 0;
-            long energy = GameMain.data.dysonSpheres[starIndex].energyGenCurrentTick - GameMain.data.dysonSpheres[starIndex].energyReqCurrentTick;
+            long energy = AssemblySync.Energy(GameMain.data.dysonSpheres[starIndex]);
             double prog = energy * weights[starIndex][slotNum] / tickEnergyForFullSpeed / timeSpend[starIndex][slotNum];
             if (slotNum != 0)
             {
@@ -1698,10 +1715,11 @@ namespace MoreMegaStructure
             }
 
             // 根据结果设定已满足要求的特化类型，之后交由UpdateSpecializeState处理特化进程
+            int preference = Multiplayer.IsHost ? AssemblySync.Preference(starIndex) : 0;
             bool noSatisfied = true;
             for (int sType = 5; sType >= 1; sType--) // 从5到1是为了让5的优先级比4高。
             {
-                if (specTypeFlag[sType] >= specializeRequirements[sType])
+                if ((preference == 0 || preference == sType) && specTypeFlag[sType] >= specializeRequirements[sType])
                 {
                     satisfiedSpecType[starIndex] = sType;
                     noSatisfied = false;
@@ -1771,6 +1789,7 @@ namespace MoreMegaStructure
             if (MoreMegaStructure.curStar == null) return;
             showingLimit = true;
             int starIndex = MoreMegaStructure.curStar.index;
+            if (Multiplayer.IsMultiplayerActive && MmsSync.AssemblyExists(starIndex)) AssemblySync.RefreshControls(starIndex);
             if (IsValidStar(starIndex) && MoreMegaStructure.GetMegaType(starIndex) == 4)
             {
                 EnsureGameDataForStar(starIndex);
@@ -2034,6 +2053,15 @@ namespace MoreMegaStructure
                 return;
             }
             currentRecipeSlot = slotIndex;
+            if (Multiplayer.IsMultiplayerActive)
+            {
+                var selectedStar = MoreMegaStructure.curStar;
+                UIRecipePicker.Popup(new Vector2(0f, 0f), recipe =>
+                {
+                    if (selectedStar == MoreMegaStructure.curStar && currentRecipeSlot == slotIndex) OnRecipePickerReturn(recipe);
+                });
+                return;
+            }
             UIRecipePicker.Popup(new Vector2(0f, 0f), new Action<RecipeProto>(OnRecipePickerReturn));
         }
 
@@ -2042,6 +2070,7 @@ namespace MoreMegaStructure
             if (MoreMegaStructure.curStar == null) return;
             int starIndex = MoreMegaStructure.curStar.index;
             if (!IsValidStar(starIndex) || slotIndex < 0 || slotIndex >= slotCount) return;
+            if (Multiplayer.IsMultiplayerActive) { AssemblySync.Edit(AssemblyEdit.Recipe, slotIndex, 0); return; }
             recipeIds[starIndex][slotIndex] = 0;
             incProgress[starIndex][slotIndex] = 0;
             progress[starIndex][slotIndex] = 0;
@@ -2070,6 +2099,7 @@ namespace MoreMegaStructure
             int starIndex = MoreMegaStructure.curStar.index;
             if (!IsValidStar(starIndex)) return;
             EnsureGameDataForStar(starIndex);
+            if (Multiplayer.IsMultiplayerActive) { AssemblySync.Edit(AssemblyEdit.Recipe, currentRecipeSlot, recipe.ID); return; }
             int recipeId = recipe.ID;
             for (int s = 1; s < slotCount; s++)
             {
@@ -2134,6 +2164,7 @@ namespace MoreMegaStructure
 
         public static void TryUseRocketInStorageToBuildIA(DysonSphere __instance)
         {
+            if (Multiplayer.IsClient) return;
             if (__instance == null) return;
             int starIndex = __instance.starData.index;
             if (!IsValidStar(starIndex)) return;
@@ -2265,7 +2296,7 @@ namespace MoreMegaStructure
         {
             if (sphere == null)
                 return 4;
-            long energy = sphere.energyGenCurrentTick - sphere.energyReqCurrentTick;
+            long energy = AssemblySync.Energy(sphere);
             double spd = 1.0 * energy / tickEnergyForFullSpeed;
             for (int n = slotCount - 1; n > 4; n--)
             {
@@ -2326,6 +2357,7 @@ namespace MoreMegaStructure
                 }
                 if (value < 0)
                     value = 0;
+                if (Multiplayer.IsMultiplayerActive) { AssemblySync.Edit(AssemblyEdit.Speed, index, value); return; }
                 productSpeedRequest[starIndex][index] = value;
                 limitInputs[index].text = value.ToString();
                 SyncAssembleFactorBySpeedRequest(starIndex, index);
@@ -2334,6 +2366,13 @@ namespace MoreMegaStructure
         }
 
         public static void CalcRecipeWeightsAndRefreshUI(int starIndex)
+        {
+            CalculateWeights(starIndex);
+            RefreshLimitInputUI();
+            RefreshProduceSpeedContent();
+        }
+
+        internal static void CalculateWeights(int starIndex)
         {
             double sum = 0;
             if (!IsValidStar(starIndex)) return;
@@ -2356,9 +2395,6 @@ namespace MoreMegaStructure
                     weights[starIndex][i] = 0;
                 }
             }
-            RefreshLimitInputUI();
-            RefreshProduceSpeedContent();
-
         }
 
         public static void SyncAssembleFactorBySpeedRequest(int starIndex, int index)
@@ -2373,6 +2409,7 @@ namespace MoreMegaStructure
 
         public static void DoubleAllSpeedRequest()
         {
+            if (Multiplayer.IsMultiplayerActive) { AssemblySync.Edit(AssemblyEdit.Double, 0, 0); return; }
             if (MoreMegaStructure.curStar == null) return;
             int starIndex = MoreMegaStructure.curStar.index;
             if (!IsValidStar(starIndex)) return;
@@ -2401,6 +2438,7 @@ namespace MoreMegaStructure
 
         public static void HalveAllSpeedRequest()
         {
+            if (Multiplayer.IsMultiplayerActive) { AssemblySync.Edit(AssemblyEdit.Halve, 0, 0); return; }
             if (MoreMegaStructure.curStar == null) return;
             int starIndex = MoreMegaStructure.curStar.index;
             if (!IsValidStar(starIndex)) return;

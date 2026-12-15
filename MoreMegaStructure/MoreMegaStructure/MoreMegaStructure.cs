@@ -63,6 +63,7 @@ namespace MoreMegaStructure
             Lifecycle.OnNewGame(() => loading = false);
             RegisterStructures(mod);
             WarpArray.Register(mod);
+            MmsSync.Register(mod, Info.Metadata.Version.ToString());
             mod.PublishService(new BattleService(), BattleService.ServiceId);
             Saves.Register(GUID, Export, Import, IntoOtherSave, legacyDspModSaveImport: new DspModSaveImport(ImportLegacy)
             {
@@ -93,6 +94,7 @@ namespace MoreMegaStructure
 
         public void Update()
         {
+            if (Multiplayer.IsClient) MmsSync.TryApplyJoin();
             if (curStar != null && GameMain.isRunning && lastEditorTick != GameMain.gameTick)
             {
                 lastEditorTick = GameMain.gameTick;
@@ -221,6 +223,7 @@ namespace MoreMegaStructure
 
         private static void Import(BinaryReader reader)
         {
+            if (Multiplayer.IsClient) { IntoOtherSave(); return; }
             ResetSession();
             savedModVersion = reader.ReadInt32();
             if (savedModVersion != SaveVersion) throw new InvalidDataException($"MMS save version {savedModVersion}");

@@ -94,11 +94,12 @@ namespace MoreMegaStructure
             if (!enabled || arrays.Count == 0 || GameMain.galaxy == null) return;
             using var sample = MmsProfiler.Sample(MmsProfiler.Warp);
             UpdateSectorTripCostRatio(time);
-            if (time % 60 == 44) UpdateWarpArrayDatas();
+            if (!Multiplayer.IsClient && time % 60 == 44) UpdateWarpArrayDatas();
         }
 
         public static void CheckSectorWarpArrays()
         {
+            if (Multiplayer.IsClient) return;
             if (arrays == null)
                 arrays = new List<WarpArrayData>();
             int starCount = GameMain.galaxy != null ? GameMain.galaxy.starCount : 0;
@@ -123,6 +124,18 @@ namespace MoreMegaStructure
             }
 
             next.Sort((a, b) => a.tripEnergyCostRatio.CompareTo(b.tripEnergyCostRatio));
+            ReplaceArrays(next);
+        }
+
+        internal static WarpArrayData RemoteField(DysonSphere sphere)
+        {
+            if (Multiplayer.IsClient)
+                foreach (var field in arrays) if (field.starIndex == sphere.starData.index) return field;
+            return null;
+        }
+
+        internal static void ReplaceArrays(List<WarpArrayData> next)
+        {
             bool changed;
             lock (arrays)
             {
