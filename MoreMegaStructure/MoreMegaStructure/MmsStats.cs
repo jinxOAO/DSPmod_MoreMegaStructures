@@ -45,6 +45,13 @@ namespace MoreMegaStructure
             if (assembly) assemblyItems.Add(index, ids);
         }
 
+        internal static void Clear()
+        {
+            foreach (string key in sources.Values) VirtualStats.Unregister(key);
+            sources.Clear();
+            assemblyItems.Clear();
+        }
+
         internal static void Unregister(int index)
         {
             if (!sources.TryGetValue(index, out string key)) return;

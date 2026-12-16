@@ -7,7 +7,7 @@ namespace MoreMegaStructure
     public partial class MoreMegaStructure
     {
         internal const string AssemblyKey = GUID + ":interstellar_assembly";
-        private static bool loading;
+        internal static bool loading;
         private static long hashGenByAllSN;
         private static long lastEditorTick, lastRefreshSecond;
 
@@ -75,6 +75,7 @@ namespace MoreMegaStructure
 
         private void OnDestroy()
         {
+            MmsSync.Unregister();
             MegaStructures.OnEditorStarChanged -= EditorChanged;
             MegaStructures.OnAssigned -= RefreshAssignedStar;
         }
@@ -101,8 +102,12 @@ namespace MoreMegaStructure
             int index = sphere.starData.index;
             if (type == EMegaType.ScienceNexus || type == EMegaType.InterstellarAssembly)
                 MmsStats.Register(mod, type, index);
-            if (type == EMegaType.InterstellarAssembly && !loading) StarAssembly.CalcInGameDataByStarIndex(index);
-            if (type == EMegaType.ScienceNexus && !loading)
+            if (type == EMegaType.InterstellarAssembly && !loading)
+            {
+                if (Multiplayer.IsClient && StarAssembly.products.ContainsKey(index)) MmsStats.RefreshItems(index);
+                else StarAssembly.CalcInGameDataByStarIndex(index);
+            }
+            if (type == EMegaType.ScienceNexus && !loading && !Multiplayer.IsClient)
                 sphere.swarm?.RemoveSailsByOrbit(-1);
             if (type == EMegaType.WarpArray && !loading) WarpArray.CheckSectorWarpArrays();
             if (type == EMegaType.StarCannon) StarCannon.starCannonStarIndex = index;
@@ -122,6 +127,11 @@ namespace MoreMegaStructure
 
         private static void ResetStructure(EMegaType type, int index)
         {
+            if (Multiplayer.IsMultiplayerActive)
+            {
+                if (type == EMegaType.InterstellarAssembly) AssemblyTransfer.RemoveWarehouse(index);
+                AssemblySync.ResetStar(index);
+            }
             if (type == EMegaType.InterstellarAssembly || type == EMegaType.ScienceNexus) MmsStats.Unregister(index);
             if (type == EMegaType.WarpArray) WarpArray.Remove(index);
             if (type == EMegaType.StarCannon)
@@ -136,6 +146,7 @@ namespace MoreMegaStructure
 
         private static void Research(DysonSphere sphere, long time)
         {
+            if (Multiplayer.IsClient) return;
             using var sample = MmsProfiler.Sample(MmsProfiler.Science);
             var history = GameMain.history;
             int id = history.currentTech;
@@ -145,11 +156,13 @@ namespace MoreMegaStructure
             long hashes = HashRate(sphere);
             history.AddTechHash(hashes);
             Interlocked.Add(ref hashGenByAllSN, hashes);
+            if (Multiplayer.IsHost) AssemblySync.Record(sphere.starData.index, 0, hashes);
             if (MmsStats.TryGet(sphere.starData.index, out var stat)) stat.hashRegister += hashes;
         }
 
         private static void UpdateMetadata(long time)
         {
+            if (Multiplayer.IsClient) return;
             long hashes = Interlocked.Exchange(ref hashGenByAllSN, 0) * 60;
             var logic = GameMain.gameScenario?.propertyLogic;
             if (hashes <= 0 || logic == null) return;
@@ -166,25 +179,34 @@ namespace MoreMegaStructure
 
         private static void UpdateRemoteLimit(long time)
         {
-            if (DSPGame.IsMenuDemo || !GameMain.isRunning || !MMSProtos.IsReady) return;
+            if (DSPGame.IsMenuDemo || !MMSProtos.IsReady) return;
+            if (Multiplayer.IsMultiplayerActive)
+            {
+                MmsSync.Tick(time);
+                return;
+            }
+            if (!GameMain.isRunning) return;
             var package = GameMain.mainPlayer?.package;
             isRemoteReceiveingGear = package != null && (maxAutoReceiveGear >= 3000 || package.GetItemCount(MMSProtos.IntegratedComponentId) < maxAutoReceiveGear);
         }
 
         private static void Assemble(DysonSphere sphere, long time)
         {
+            if (Multiplayer.IsClient) return;
             using var sample = MmsProfiler.Sample(MmsProfiler.Assembly);
             StarAssembly.InternalUpdate(sphere);
-            StarAssembly.TryUseRocketInStorageToBuildIA(sphere);
+            if (!Multiplayer.IsHost || AssemblySync.BuildEnabled(sphere.starData.index))
+                StarAssembly.TryUseRocketInStorageToBuildIA(sphere);
         }
 
         private static void PrepareCannon(DysonSphere sphere)
         {
-            StarCannon.starCannonStarIndex = sphere.starData.index;
+            if (!Multiplayer.IsClient) StarCannon.starCannonStarIndex = sphere.starData.index;
         }
 
         private static void TickCannon(DysonSphere sphere, long time)
         {
+            if (Multiplayer.IsClient) return;
             using var sample = MmsProfiler.Sample(MmsProfiler.Cannon);
             StarCannon.OnGameTick(sphere, time);
         }
@@ -194,8 +216,8 @@ namespace MoreMegaStructure
             switch (type)
             {
                 case EMegaType.ScienceNexus: return "研究效率".Translate() + "  " + Capacity2Str(HashRate(sphere) * 60) + "H/s";
-                case EMegaType.WarpArray: return "折跃场半径".Translate() + $"  {WarpArray.GetRadiusByEnergyPerFrame(NetEnergy(sphere)) / 2400000:N1} ly";
-                case EMegaType.InterstellarAssembly: return "最大生产速度gm".Translate() + "  " + Capacity2Str((double)NetEnergy(sphere) / StarAssembly.tickEnergyForFullSpeed) + "x";
+                case EMegaType.WarpArray: return "折跃场半径".Translate() + $"  {(WarpArray.RemoteField(sphere)?.radius ?? WarpArray.GetRadiusByEnergyPerFrame(NetEnergy(sphere))) / 2400000:N1} ly";
+                case EMegaType.InterstellarAssembly: return "最大生产速度gm".Translate() + "  " + Capacity2Str(Math.Max(0, AssemblySync.Speed(sphere))) + "x";
                 case EMegaType.StarCannon:
                     int[] values = StarCannon.GetStarCannonProperties(sphere);
                     return $"{"阶段".Translate()} {values[0]}   {"每秒伤害gm".Translate()} {values[1] * 0.6:N0}";
@@ -206,7 +228,7 @@ namespace MoreMegaStructure
         private static string SphereInfo(EMegaType type, DysonSphere sphere)
         {
             if (type == EMegaType.WarpArray)
-                return $"{WarpArray.warpSpeedInWarpField / 2400000} ly/s   {"折跃场内能量消耗".Translate()} -{1 - WarpArray.GetTripEnergyCostRatioByEnergyPerFrame(sphere.energyGenCurrentTick):P0}";
+                return $"{WarpArray.warpSpeedInWarpField / 2400000} ly/s   {"折跃场内能量消耗".Translate()} -{1 - (WarpArray.RemoteField(sphere)?.tripEnergyCostRatio ?? WarpArray.GetTripEnergyCostRatioByEnergyPerFrame(sphere.energyGenCurrentTick)):P0}";
             if (type == EMegaType.StarCannon)
             {
                 int[] values = StarCannon.GetStarCannonProperties(sphere);

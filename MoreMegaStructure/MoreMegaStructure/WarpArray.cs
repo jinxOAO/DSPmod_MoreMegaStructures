@@ -72,7 +72,7 @@ namespace MoreMegaStructure
             arrays = new List<WarpArrayData>();
             ResetStarTables(GameMain.galaxy != null ? GameMain.galaxy.starCount : 0);
 
-            fixSailSpeed = LogisticShipBugCompat.Enabled;
+            if (!Multiplayer.IsClient) fixSailSpeed = LogisticShipBugCompat.Enabled;
         }
 
         private static void ResetStarTables(int starCount)
@@ -90,7 +90,7 @@ namespace MoreMegaStructure
 
         public static void OnGalaxyTick(long time)
         {
-            if (!enabled || arrays.Count == 0 || GameMain.galaxy == null) return;
+            if (Multiplayer.IsClient || !enabled || arrays.Count == 0 || GameMain.galaxy == null) return;
             using var sample = MmsProfiler.Sample(MmsProfiler.Warp);
             UpdateSectorTripCostRatio(time);
             if (time % 60 == 44) UpdateWarpArrayDatas();
@@ -98,6 +98,7 @@ namespace MoreMegaStructure
 
         public static void CheckSectorWarpArrays()
         {
+            if (Multiplayer.IsClient) return;
             if (arrays == null)
                 arrays = new List<WarpArrayData>();
             int starCount = GameMain.galaxy != null ? GameMain.galaxy.starCount : 0;
@@ -122,6 +123,18 @@ namespace MoreMegaStructure
             }
 
             next.Sort((a, b) => a.tripEnergyCostRatio.CompareTo(b.tripEnergyCostRatio));
+            ReplaceArrays(next);
+        }
+
+        internal static WarpArrayData RemoteField(DysonSphere sphere)
+        {
+            if (Multiplayer.IsClient)
+                foreach (var field in arrays) if (field.starIndex == sphere.starData.index) return field;
+            return null;
+        }
+
+        internal static void ReplaceArrays(List<WarpArrayData> next)
+        {
             bool changed;
             lock (arrays)
             {
@@ -159,6 +172,7 @@ namespace MoreMegaStructure
 
         public static void UpdateWarpArrayDatas()
         {
+            if (Multiplayer.IsClient) return;
             List<WarpArrayData> list = arrays;
             if (list == null)
                 return;
@@ -236,6 +250,7 @@ namespace MoreMegaStructure
 
         private static void ApplyShipSpeedModifier(ref LogisticsShipSpeedContext context)
         {
+            if (Multiplayer.IsClient) return;
             float sailSpeed = context.SailSpeed;
             float warpSpeed = context.WarpSpeed;
             if (fixSailSpeed && sailSpeed < fixedSailSpeedInOtherMods)
@@ -260,6 +275,7 @@ namespace MoreMegaStructure
 
         private static void ApplyTripEnergyModifier(ref LogisticsTripEnergyContext context)
         {
+            if (Multiplayer.IsClient) return;
             StationComponent station = context.Station;
             if (station == null)
                 return;

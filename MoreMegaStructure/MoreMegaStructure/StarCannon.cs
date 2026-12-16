@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using DSPCore;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using System.IO;
@@ -79,6 +80,23 @@ namespace MoreMegaStructure
         //每帧更新不需要存档
         public static int starCannonStarIndex = -1; //恒星炮所在恒星的index，每帧更新
 
+        internal static void ResetClientState()
+        {
+            starCannonStarIndex = currentTargetStarIndex = priorTargetHiveOriAstroId = -1;
+            starCannonLevel = damagePerTick = time = endAimTime = chargingTimeNeed = 0;
+            needReAlign = false;
+            rotateSpeedScale = 1;
+            reverseDirection = MoreMegaStructure.ReverseStarCannonShellAlignDirection.Value ? -1 : 1;
+            maxRange = maxAimCount = maxFireDuration = damageReductionPerLy = 0;
+            warmTimeNeed = 240;
+            state = EStarCannonState.Standby;
+            currentTargetIds?.Clear();
+            layerRotateSpeed?.Clear();
+            spaceSector = null;
+            cooldownTimeNeed = 600;
+            SetBattleFactors(1, 1);
+        }
+
         public static void InitBeforeLoad()
         {
             needReAlign = false;
@@ -143,6 +161,7 @@ namespace MoreMegaStructure
         /// </summary>
         public static void RefreshStarCannonProperties()
         {
+            if (Multiplayer.IsClient) return;
             if (starCannonStarIndex >= 0 && starCannonStarIndex < GameMain.galaxy.starCount && MoreMegaStructure.GetMegaType(starCannonStarIndex) == 6)
             {
                 int[] res = GetStarCannonProperties(GameMain.data.dysonSpheres[starCannonStarIndex]);
@@ -181,6 +200,8 @@ namespace MoreMegaStructure
         /// <returns></returns>
         public static int[] GetStarCannonProperties(DysonSphere sphere)
         {
+            if (Multiplayer.IsClient && sphere != null && sphere.starData.index == starCannonStarIndex)
+                return new[] { starCannonLevel, StarCannon.damagePerTick, maxAimCount, chargingTimeNeed, (int)maxRange, damageReductionPerLy, maxFireDuration };
             if (sphere == null)
                 return new int[] { -1, -1, -1, -1, -1, -1, -1};
 
@@ -237,7 +258,9 @@ namespace MoreMegaStructure
                 if (target == null) return;
                 if (target.index == starCannonStarIndex)
                     UIRealtimeTip.Popup("恒星炮不能向自身所在星系开火！".Translate());
-                else if (!TryFire(target.index, hive?.hiveAstroId ?? -1))
+                else if (!(Multiplayer.IsClient
+                    ? CannonSync.Request(target.index, hive?.hiveAstroId ?? -1, false)
+                    : TryFire(target.index, hive?.hiveAstroId ?? -1)))
                     UIRealtimeTip.Popup("目标无法定位警告".Translate());
             }
             else if (state == EStarCannonState.Cooldown)
@@ -271,17 +294,8 @@ namespace MoreMegaStructure
                     }
                     else
                     {
-                        priorTargetHiveOriAstroId = starmap.focusHive.hive.hiveAstroId;
-                        currentTargetIds = new List<int>();
-                        if (!CheckAndSearchAllTargets()) // 可能是玩家置顶的黑雾巢穴没有存活的目标，反正就是没找到属于这个巢穴的开火目标
-                        {
-                            priorTargetHiveOriAstroId = -1; // 还原没有prior的状态
+                        if (!Prioritize(currentTargetStarIndex, starmap.focusHive.hive.hiveAstroId))
                             UIRealtimeTip.Popup("无法优先射击该巢穴警告".Translate());
-                        }
-                        else
-                        {
-                            //state = EStarCannonState.Switch;
-                        }
                     }
                 }
                 else if(starmap.mouseHoverHive != null)
@@ -293,21 +307,30 @@ namespace MoreMegaStructure
                     }
                     else
                     {
-                        priorTargetHiveOriAstroId = starmap.mouseHoverHive.hive.hiveAstroId;
-                        currentTargetIds = new List<int>();
-                        if (!CheckAndSearchAllTargets()) // 可能是玩家置顶的黑雾巢穴没有存活的目标，反正就是没找到属于这个巢穴的开火目标
-                        {
-                            priorTargetHiveOriAstroId = -1; // 还原没有prior的状态
+                        if (!Prioritize(currentTargetStarIndex, starmap.mouseHoverHive.hive.hiveAstroId))
                             UIRealtimeTip.Popup("无法优先射击该巢穴警告".Translate());
-                        }
                     }
                 }
             }
             //UIRoot.instance.uiGame.starmap.
         }
 
+        internal static bool Prioritize(int star, int hiveId)
+        {
+            if (Multiplayer.IsClient) return CannonSync.Request(star, hiveId, true);
+            int hive = hiveId - 1000000;
+            if ((int)state <= 0 || star != currentTargetStarIndex || spaceSector?.dfHivesByAstro == null
+                || (uint)hive >= spaceSector.dfHivesByAstro.Length || spaceSector.dfHivesByAstro[hive]?.starData?.index != star) return false;
+            priorTargetHiveOriAstroId = hiveId;
+            currentTargetIds = new List<int>();
+            if (CheckAndSearchAllTargets()) return true;
+            priorTargetHiveOriAstroId = -1;
+            return false;
+        }
+
         public static void AddNewLaser(VectorLF3 uBegin, VectorLF3 uEnd, int targetId, int damage, int life)
         {
+            if (Multiplayer.IsClient) return;
             if (targetId == 0)
                 return;
             if (targetId >= spaceSector.enemyPool.Length || targetId <= 0)
@@ -380,6 +403,7 @@ namespace MoreMegaStructure
         /// <param name="starIndex">目标星系索引</param>
         public static void ForceRealizeHivesInStar(int starIndex)
         {
+            if (Multiplayer.IsClient) return;
             if (spaceSector == null || spaceSector.dfHives == null)
                 return;
             if (starIndex < 0 || starIndex >= GameMain.galaxy.starCount)
@@ -419,6 +443,7 @@ namespace MoreMegaStructure
 
         public static bool CheckAndSearchAllTargets(long gameTick = -1)
         {
+            if (Multiplayer.IsClient) return false;
             if (maxAimCount <= 0)
                 return false;
             int count = Mathf.Min(currentTargetIds.Count, maxAimCount);
@@ -649,6 +674,7 @@ namespace MoreMegaStructure
         /// </summary>
         public static void StartAiming()
         {
+            if (Multiplayer.IsClient) return;
             reverseDirection = MoreMegaStructure.ReverseStarCannonShellAlignDirection.Value ? -1 : 1;
             time = 0;
             endAimTime = 0;
@@ -668,6 +694,7 @@ namespace MoreMegaStructure
 
         public static void StopFiring()
         {
+            if (Multiplayer.IsClient) return;
             if (GameMain.data.dysonSpheres == null)
                 return;
             if (GameMain.data.dysonSpheres.Length <= starCannonStarIndex)
@@ -717,6 +744,7 @@ namespace MoreMegaStructure
         /// <summary>供战斗服务调用：校验目标星系与巢穴后，按星图开火同一套流程进入瞄准与开火。</summary>
         internal static bool TryFire(int targetStarIndex, int hiveAstroId)
         {
+            if (Multiplayer.IsClient) return false;
             starCannonStarIndex = ResolveCannonStarIndex();
             RefreshStarCannonProperties();
             if (starCannonStarIndex < 0 || starCannonLevel <= 0)
@@ -729,7 +757,7 @@ namespace MoreMegaStructure
             if (hiveAstroId != -1)
             {
                 int hive = hiveAstroId - 1000000;
-                if ((uint)hive >= (uint)spaceSector.dfHivesByAstro.Length || spaceSector.dfHivesByAstro[hive]?.starData?.index != targetStarIndex)
+                if (spaceSector.dfHivesByAstro == null || (uint)hive >= (uint)spaceSector.dfHivesByAstro.Length || spaceSector.dfHivesByAstro[hive]?.starData?.index != targetStarIndex)
                     return false;
             }
             currentTargetIds.Clear();
@@ -753,6 +781,7 @@ namespace MoreMegaStructure
         /// <summary>供战斗服务调整冷却时长（tick），冷却中的恒星炮保持已消耗的冷却进度。</summary>
         internal static void SetCooldownTimeNeed(int ticks)
         {
+            if (Multiplayer.IsClient) return;
             ticks = Math.Max(0, Math.Min(int.MaxValue / 2, ticks));
             if (ticks == cooldownTimeNeed)
                 return;
@@ -767,6 +796,7 @@ namespace MoreMegaStructure
         /// <summary>供战斗服务调整当前冷却/充能剩余时间（tick，正数缩短剩余时间），不会越过当前阶段。</summary>
         internal static void AdjustCooldown(int deltaTicks)
         {
+            if (Multiplayer.IsClient) return;
             if (deltaTicks == 0)
                 return;
             if (state == EStarCannonState.Cooldown)
@@ -791,6 +821,8 @@ namespace MoreMegaStructure
 
             if (MoreMegaStructure.GetMegaType(starIndex) != 6)
                 return;
+
+            if (Multiplayer.IsClient) return;
 
             RefreshStarCannonProperties();
             if (sphere.energyGenCurrentTick < 10000) return;
@@ -900,16 +932,6 @@ namespace MoreMegaStructure
                     if (currentTargetStarIndex >= 0 && currentTargetStarIndex < GameMain.galaxy.starCount)
                         centerStarUPos = GameMain.galaxy.StarById(currentTargetStarIndex + 1).uPosition;
                     int count = Mathf.Min(maxAimCount, currentTargetIds.Count);
-                    // 记录恒星身份 index, 交给独立渲染器在现实视角按"当前星系(localStar)"直接比对来叠加同源 bullet(遮挡正确); 全程空判断防报错
-                    int fireStarIdx = (sphere.starData != null) ? sphere.starData.index : -1;
-                    int targetStarIdx = (currentTargetStarIndex >= 0 && currentTargetStarIndex < GameMain.galaxy.starCount
-                        && GameMain.galaxy.stars[currentTargetStarIndex] != null)
-                        ? GameMain.galaxy.stars[currentTargetStarIndex].index : -1;
-                    // 主光束近端渲染长度 L = 2×该端恒星"最大戴森壳半径"。源码最大壳半径 = dysonRadius*40000*2 (UIStatisticsDysonDetailPanel/DysonSphereStatPlan), 故 L = dysonRadius*160000。各星系各算各的, 交由渲染器在绘制前现场裁剪
-                    float fireShellLen = (sphere.starData != null) ? sphere.starData.dysonRadius * 160000f : 0f;
-                    float targetShellLen = (currentTargetStarIndex >= 0 && currentTargetStarIndex < GameMain.galaxy.starCount
-                        && GameMain.galaxy.stars[currentTargetStarIndex] != null)
-                        ? GameMain.galaxy.stars[currentTargetStarIndex].dysonRadius * 160000f : 0f;
                     float ratio = 1.0f;
                     if(damageReductionPerLy > 0)
                     {
@@ -943,30 +965,10 @@ namespace MoreMegaStructure
                                 spaceSector.skillSystem.DamageObject((int)(damagePerTick * ratio), damageSlice, ref target, ref caster);
                             }
                         }
-                        // 恒星 -> 单个敌人 的攻击激光：交给独立渲染器，三种视图都能看到，且不经过 DysonSwarm（隐藏戴森云也可见）
-                        StarCannonLaserRenderer.AddBeam(1000 + i, centerStarUPos, enemyUPos,
-                            StarCannonLaserRenderer.DefaultColor,
-                            StarCannonLaserRenderer.baseBulletCount,
-                            StarCannonLaserRenderer.defaultMuzzleRadius * 0.5f,
-                            StarCannonLaserRenderer.defaultImpactRadius * 0.5f,
-                            beginStarIdx: targetStarIdx,
-                            endStarIdx: targetStarIdx);
+                        if (Multiplayer.IsHost) CannonSync.SetEndpoint(i, target.id, enemyUPos);
+                        DrawImpact(i, centerStarUPos, enemyUPos, currentTargetStarIndex);
                     }
-
-                    // 恒星 -> 恒星 主光束：交给独立渲染器（自带三视图坐标换算 + 自持 DrawProceduralNow，
-                    // 不再往任何 DysonSwarm 灌太阳帆，因此隐藏戴森云渲染、或正在查看别的星系时都能显示，且大幅省性能）
-                    StarCannonLaserRenderer.EnsureHost();
-                    int beamLevel = Mathf.Max(1, renderLevel);
-                    StarCannonLaserRenderer.AddBeam(1, sphere.starData.uPosition, targetUPos,
-                        StarCannonLaserRenderer.DefaultColor,
-                        StarCannonLaserRenderer.baseBulletCount * beamLevel,
-                        StarCannonLaserRenderer.defaultMuzzleRadius * beamLevel,
-                        StarCannonLaserRenderer.defaultImpactRadius * beamLevel,
-                        0.35f, 1f, 3 + beamLevel,
-                        beginStarIdx: fireStarIdx,
-                        endStarIdx: targetStarIdx,
-                        beginShellLen: fireShellLen,
-                        endShellLen: targetShellLen);
+                    DrawMain(sphere, targetUPos);
                 }
             }
 
@@ -995,6 +997,40 @@ namespace MoreMegaStructure
                 state = EStarCannonState.Standby;
                 time = 0;
             }
+        }
+
+        internal static void DrawImpact(int i, VectorLF3 centerStarUPos, VectorLF3 enemyUPos, int targetStarIdx)
+        {
+            // 恒星 -> 单个敌人 的攻击激光：交给独立渲染器，三种视图都能看到，且不经过 DysonSwarm（隐藏戴森云也可见）
+            StarCannonLaserRenderer.AddBeam(1000 + i, centerStarUPos, enemyUPos,
+                StarCannonLaserRenderer.DefaultColor,
+                StarCannonLaserRenderer.baseBulletCount,
+                StarCannonLaserRenderer.defaultMuzzleRadius * 0.5f,
+                StarCannonLaserRenderer.defaultImpactRadius * 0.5f,
+                beginStarIdx: targetStarIdx,
+                endStarIdx: targetStarIdx);
+        }
+
+        internal static void DrawMain(DysonSphere sphere, VectorLF3 targetUPos)
+        {
+            int fireStarIdx = sphere.starData.index;
+            int targetStarIdx = currentTargetStarIndex;
+            float fireShellLen = sphere.starData.dysonRadius * 160000f;
+            float targetShellLen = GameMain.galaxy.stars[targetStarIdx].dysonRadius * 160000f;
+            // 恒星 -> 恒星 主光束：交给独立渲染器（自带三视图坐标换算 + 自持 DrawProceduralNow，
+            // 不再往任何 DysonSwarm 灌太阳帆，因此隐藏戴森云渲染、或正在查看别的星系时都能显示，且大幅省性能）
+            StarCannonLaserRenderer.EnsureHost();
+            int beamLevel = Mathf.Max(1, renderLevel);
+            StarCannonLaserRenderer.AddBeam(1, sphere.starData.uPosition, targetUPos,
+                StarCannonLaserRenderer.DefaultColor,
+                StarCannonLaserRenderer.baseBulletCount * beamLevel,
+                StarCannonLaserRenderer.defaultMuzzleRadius * beamLevel,
+                StarCannonLaserRenderer.defaultImpactRadius * beamLevel,
+                0.35f, 1f, 3 + beamLevel,
+                beginStarIdx: fireStarIdx,
+                endStarIdx: targetStarIdx,
+                beginShellLen: fireShellLen,
+                endShellLen: targetShellLen);
         }
 
         //其他效果3，集束激光效果，类似1，但是起点是层1的随机12个node，因此推荐层1只造12个node。而终点在炮口前方。

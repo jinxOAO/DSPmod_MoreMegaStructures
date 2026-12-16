@@ -40,13 +40,15 @@ namespace MoreMegaStructure
         /// <summary>key = 星系 index（StarData.index），每个星系一份，无更细颗粒度</summary>
         public static Dictionary<int, TodoEntry> todos = new Dictionary<int, TodoEntry>();
 
-        private static int _loadingStarIndex = -1;   // 正在编辑的文本实际属于哪个星系（不依赖实时 curStar）
+        private static int _loadingStarIndex = -1;
+        private static int editorRevision;
 
 
         public static void InitData()
         {
             todos = new Dictionary<int, TodoEntry>();
             _loadingStarIndex = -1;
+            editorRevision = 0;
         }
 
         public static void InitUI()
@@ -178,6 +180,12 @@ namespace MoreMegaStructure
             todoListInput.GetCharColorValues(ref e.colors);
             if (e.colors != null && e.colors.Length > e.content.Length)
                 e.colors = TrimColors(e.colors, e.content.Length);   // m_CharColors 是 2 的幂，尾部对渲染无意义
+            if (DSPCore.Multiplayer.IsMultiplayerActive)
+            {
+                AssemblySync.EditTodo(starIndex, e, editorRevision);
+                if (DSPCore.Multiplayer.IsHost) editorRevision = AssemblySync.TodoRevision(starIndex);
+                return;
+            }
             todos[starIndex] = e;
         }
 
@@ -191,6 +199,7 @@ namespace MoreMegaStructure
         {
             if (todoListInput == null) return;
             _loadingStarIndex = starIndex;
+            if (DSPCore.Multiplayer.IsMultiplayerActive) editorRevision = AssemblySync.TodoRevision(starIndex);
 
             TodoEntry e;
             string content = todos.TryGetValue(starIndex, out e) ? (e.content ?? string.Empty) : string.Empty;
@@ -206,6 +215,11 @@ namespace MoreMegaStructure
             todoListInput.ForceLabelUpdate();
         }
 
+        internal static void RefreshRemote(int star)
+        {
+            if (_loadingStarIndex == star && todoListInput != null && !todoListInput.isFocused) LoadIntoEditor(star);
+        }
+
         public static void RefreshTodoListUI()
         {
             if (MoreMegaStructure.curStar == null) return;
@@ -213,6 +227,8 @@ namespace MoreMegaStructure
             if (todoListInput != null && todoListInput.isFocused && _loadingStarIndex != MoreMegaStructure.curStar.index)
                 SaveCurrent(todoListInput.text);
 
+            if (DSPCore.Multiplayer.IsMultiplayerActive && todoListInput != null && todoListInput.isFocused
+                && _loadingStarIndex == MoreMegaStructure.curStar.index) return;
             LoadIntoEditor(MoreMegaStructure.curStar.index);
         }
 

@@ -97,6 +97,10 @@
     <Compile Include="MMSProtos.cs" />
     <Compile Include="MmsStats.cs" />
     <Compile Include="MmsProfiler.cs" />
+    <Compile Include="MmsSync.cs" />
+    <Compile Include="AssemblySync.cs" />
+    <Compile Include="AssemblyTransfer.cs" />
+    <Compile Include="CannonSync.cs" />
     <Compile Include="BattleService.cs" />
     <Compile Include="Structures.cs" />
     <Compile Include="MoreMegaStructure.cs" />

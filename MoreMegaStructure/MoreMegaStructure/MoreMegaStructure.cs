@@ -65,11 +65,7 @@ namespace MoreMegaStructure
             section.BindExisting(EnableLandingProtection, new OptionUi(DisplayName: "物流船降落保护\nLogistics vessel landing assist") { CanReset = true });
 
             IASpdFactor.SettingChanged += (_, _) => StarAssembly.ApplySpeedFactor();
-            EnableLandingProtection.SettingChanged += (_, _) =>
-            {
-                WarpArray.fixSailSpeed = LogisticShipBugCompat.Enabled;
-                Logistics.Refresh();
-            };
+            EnableLandingProtection.SettingChanged += (_, _) => MmsSync.LandingProtectionChanged();
         }
 
         public void Awake()
@@ -87,6 +83,7 @@ namespace MoreMegaStructure
             Lifecycle.OnNewGame(() => loading = false);
             RegisterStructures(mod);
             WarpArray.Register(mod);
+            MmsSync.Register(mod, Info.Metadata.Version.ToString());
             mod.PublishService(new BattleService(), BattleService.ServiceId);
             mod.Save(Export, Import, IntoOtherSave, CoreLoadOrder.Postload, new DspModSaveImport(ImportLegacy)
             {
@@ -117,6 +114,7 @@ namespace MoreMegaStructure
 
         public void Update()
         {
+            if (Multiplayer.IsMultiplayerActive) AssemblyTransfer.Update();
             if (curStar != null && GameMain.isRunning && lastEditorTick != GameMain.gameTick)
             {
                 lastEditorTick = GameMain.gameTick;
@@ -212,7 +210,23 @@ namespace MoreMegaStructure
             // 不要在这里调 __instance._LateUpdate()：它就转发到本方法，postfix 里再调会无限递归
         }
 
+        internal static void ClearClientWorld()
+        {
+            ClearSessionFields();
+            StarAssembly.ResetAndInitArchiveData();
+            StarAssembly.ApplySpeedFactor();
+            UIStarAssemblyTodoList.InitData();
+            StarCannon.ResetClientState();
+            MmsStats.Clear();
+        }
+
         private static void ResetSession()
+        {
+            MmsSync.ResetWorld();
+            ClearSessionFields();
+        }
+
+        private static void ClearSessionFields()
         {
             curStar = null;
             curDysonSphere = null;
@@ -245,6 +259,7 @@ namespace MoreMegaStructure
 
         private static void Import(BinaryReader reader)
         {
+            if (Multiplayer.IsClient) { IntoOtherSave(); return; }
             ResetSession();
             savedModVersion = reader.ReadInt32();
             if (savedModVersion != SaveVersion) throw new InvalidDataException($"MMS save version {savedModVersion}");
@@ -257,6 +272,7 @@ namespace MoreMegaStructure
 
         private static void ImportLegacy(BinaryReader reader)
         {
+            if (Multiplayer.IsClient) { IntoOtherSave(); return; }
             ResetSession();
             savedModVersion = reader.ReadInt32();
             if (savedModVersion <= 0 || savedModVersion >= SaveVersion)
