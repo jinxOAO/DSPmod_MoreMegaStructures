@@ -11,7 +11,7 @@ namespace MoreMegaStructure
         internal const string Prefix = MoreMegaStructure.GUID + ".mp2.";
         private const string Warp = Prefix + "warp";
         private const string Snapshot = Prefix + "snapshot";
-        private static readonly Dictionary<ushort, long> requests = new Dictionary<ushort, long>();
+        private static readonly HostRequestStream requests = new HostRequestStream();
         private static byte[] lastWarp;
         private static long room, sequence, received, nextSnapshot;
         private static bool ready, clientSession, localWarpEnabled, localFixSpeed;
@@ -119,23 +119,10 @@ namespace MoreMegaStructure
         {
             mod.RegisterHostRelay(id, (bytes, context) =>
             {
-                ushort sender = context.SenderPlayerId;
-                if (!Multiplayer.IsHost || context.IsLocalEcho || context.SenderIsHost || sender == 0
-                    || sender == Multiplayer.Session.LocalPlayerId || !GameMain.isRunning
-                    || room == 0 || bytes.Length < 16 || bytes.Length > maxLength || DSPGame.IsMenuDemo || MoreMegaStructure.loading) return;
-                var players = Multiplayer.Session.Players;
-                if (players.Count > 0 && !players.Contains(sender)) return;
+                if (!GameMain.isRunning || DSPGame.IsMenuDemo || MoreMegaStructure.loading) return;
                 try
                 {
-                    Multiplayer.Read(bytes, reader =>
-                    {
-                        if (reader.ReadInt64() != room) return;
-                        long number = reader.ReadInt64();
-                        requests.TryGetValue(sender, out long last);
-                        if (number <= last) return;
-                        requests[sender] = number;
-                        handle(reader, sender);
-                    });
+                    requests.Dispatch(bytes, context, room, maxLength, handle);
                 }
                 catch (Exception ex) when (ex is IOException || ex is FormatException || ex is InvalidDataException)
                 {

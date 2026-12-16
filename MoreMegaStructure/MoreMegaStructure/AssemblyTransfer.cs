@@ -138,7 +138,7 @@ namespace MoreMegaStructure
                 manual = null;
                 if (MmsSync.AssemblyExists(next.Star) && next.WarehouseId == AssemblySync.WarehouseId(next.Star)) Begin(next);
             }
-            if (time % Interval == 0 && local == null && MegaStructures.GetStarsWith(MoreMegaStructure.AssemblyKey).Count > 0)
+            if (time % Interval == 0 && local == null && MegaStructures.HasStarsWith(MoreMegaStructure.AssemblyKey))
             {
                 int item = MMSProtos.IntegratedComponentId;
                 int demand = Fits(item, Demand());

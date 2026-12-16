@@ -1,5 +1,4 @@
 using DSPCore;
-using System;
 
 namespace MoreMegaStructure
 {
@@ -24,26 +23,7 @@ namespace MoreMegaStructure
             Render = Entry(".render", "PF绘制调用", Root + ".cannon");
         }
 
-        internal static Scope Sample(ProfilerSampleHandle handle) => new Scope(handle, true);
-        internal static Scope Detail(ProfilerSampleHandle handle) => new Scope(handle, false);
-
-        internal readonly struct Scope : IDisposable
-        {
-            private readonly ProfilerSampleHandle handle;
-            private readonly bool includeTotal;
-            internal Scope(ProfilerSampleHandle handle, bool includeTotal)
-            {
-                this.handle = handle;
-                this.includeTotal = includeTotal;
-                if (includeTotal) total.Begin();
-                handle.Begin();
-            }
-
-            public void Dispose()
-            {
-                handle.End();
-                if (includeTotal) total.End();
-            }
-        }
+        internal static ProfilerSampleHandle.Scope Sample(ProfilerSampleHandle handle) => handle.Sample(total);
+        internal static ProfilerSampleHandle.Scope Detail(ProfilerSampleHandle handle) => handle.Sample();
     }
 }

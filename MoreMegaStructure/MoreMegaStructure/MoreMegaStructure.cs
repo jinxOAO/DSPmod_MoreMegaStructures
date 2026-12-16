@@ -1,7 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.IO;
 using BepInEx;
-using BepInEx.Configuration;
 using DSPCore;
 using HarmonyLib;
 using UnityEngine;
@@ -22,13 +21,13 @@ namespace MoreMegaStructure
         internal static bool isRemoteReceiveingGear;
         internal static int maxAutoReceiveGear = 1000;
         internal static Sprite iconInterCompo;
-        public static ConfigEntry<double> IASpdFactor;
-        public static ConfigEntry<bool> NonlinearEnergy;
-        public static ConfigEntry<bool> NoWasteResources;
-        public static ConfigEntry<bool> ReverseStarCannonShellAlignDirection;
-        public static ConfigEntry<bool> ShowIAUIWhenOpenDE;
-        public static ConfigEntry<bool> StarCannonOnly;
-        public static ConfigEntry<bool> EnableLandingProtection;
+        public static OptionEntry<double> IASpdFactor;
+        public static OptionEntry<bool> NonlinearEnergy;
+        public static OptionEntry<bool> NoWasteResources;
+        public static OptionEntry<bool> ReverseStarCannonShellAlignDirection;
+        public static OptionEntry<bool> ShowIAUIWhenOpenDE;
+        public static OptionEntry<bool> StarCannonOnly;
+        public static OptionEntry<bool> EnableLandingProtection;
         public static GameObject selectAutoReceiveGearLimitObj;
         public static GameObject selectAutoReceiveGearLimitLabelObj;
         public static GameObject selectAutoReceiveGearLimitComboBoxObj;
@@ -41,31 +40,30 @@ namespace MoreMegaStructure
         private void RegisterOptions(ModContext mod)
         {
             var section = mod.OptionsSection("config", "MoreMegaStructure").ForSettingsPage();
-            IASpdFactor = Config.Bind<double>(section.SectionName, "InterstellarAssemblySpeedFactor", 0.2,
-                "Higher values increase output at the same power. 同等功率下，倍率越高，产量越大。");
-            NonlinearEnergy = Config.Bind<bool>(section.SectionName, "NonlinearEnergyAssignmentAdjust2", true,
-                "Adjust small energy shares more precisely. 更精细地调整星际组装厂配方的低能量分配比例。");
-            NoWasteResources = Config.Bind<bool>(section.SectionName, "NoWasteResources", true,
-                "Limit consumption to actual output when an ingredient runs short. 缺料时按实际产量消耗其他原料。");
-            ReverseStarCannonShellAlignDirection = Config.Bind<bool>(section.SectionName, "ReverseStarCannonShellAlignDirection", false,
-                "Aim the south pole of each shell at the target on the next shot. 下次瞄准时用壳层南极对准目标。");
-            ShowIAUIWhenOpenDE = Config.Bind<bool>(section.SectionName, "AutoShowDEUI", true,
-                "Show the assembly panel when opening or switching stars. 打开编辑器或切换到星际组装厂时自动显示面板，关闭后保留上次状态。");
-            StarCannonOnly = Config.Bind<bool>(section.SectionName, "StarCannonOnly", false,
-                "Allow only Dyson spheres and star cannons. Restart to refresh recipes. 仅允许建造戴森球和恒星炮，重启游戏后刷新配方列表。");
-            EnableLandingProtection = Config.Bind<bool>(section.SectionName, "EnableLandingProtection", true,
-                "Raise minimum sail speed for CustomCreateBirthStar or GalacticScale. 使用遗产或 GalacticScale 时提高物流船最低航速，避免无法降落。");
+            IASpdFactor = section.BindDouble("InterstellarAssemblySpeedFactor", 0.2,
+                "Higher values increase output at the same power. 同等功率下，倍率越高，产量越大。",
+                new OptionUi(DisplayName: "星际组装厂速度倍率\nInterstellar Assembly speed") { CanReset = true, Order = -1 });
+            NonlinearEnergy = section.BindBool("NonlinearEnergyAssignmentAdjust2", true,
+                "Adjust small energy shares more precisely. 更精细地调整星际组装厂配方的低能量分配比例。",
+                new OptionUi(DisplayName: "精细调节低能量配比\nFine control at low power") { CanReset = true });
+            NoWasteResources = section.BindBool("NoWasteResources", true,
+                "Limit consumption to actual output when an ingredient runs short. 缺料时按实际产量消耗其他原料。",
+                new OptionUi(DisplayName: "缺料时节约原料\nPrevent material waste") { CanReset = true });
+            ReverseStarCannonShellAlignDirection = section.BindBool("ReverseStarCannonShellAlignDirection", false,
+                "Aim the south pole of each shell at the target on the next shot. 下次瞄准时用壳层南极对准目标。",
+                new OptionUi(DisplayName: "反转恒星炮壳层朝向\nReverse star cannon alignment") { CanReset = true });
+            ShowIAUIWhenOpenDE = section.BindBool("AutoShowDEUI", true,
+                "Show the assembly panel when opening or switching stars. 打开编辑器或切换到星际组装厂时自动显示面板，关闭后保留上次状态。",
+                new OptionUi(DisplayName: "自动显示星际组装厂面板\nAuto-show assembly panel") { CanReset = true });
+            StarCannonOnly = section.BindBool("StarCannonOnly", false,
+                "Allow only Dyson spheres and star cannons. Restart to refresh recipes. 仅允许建造戴森球和恒星炮，重启游戏后刷新配方列表。",
+                new OptionUi(DisplayName: "仅允许戴森球和恒星炮\nDyson spheres and cannons only") { CanReset = true });
+            EnableLandingProtection = section.BindBool("EnableLandingProtection", true,
+                "Raise minimum sail speed for CustomCreateBirthStar or GalacticScale. 使用遗产或 GalacticScale 时提高物流船最低航速，避免无法降落。",
+                new OptionUi(DisplayName: "物流船降落保护\nLogistics vessel landing assist") { CanReset = true });
 
-            section.BindExisting(IASpdFactor, new OptionUi(DisplayName: "星际组装厂速度倍率\nInterstellar Assembly speed") { CanReset = true, Order = -1 });
-            section.BindExisting(NonlinearEnergy, new OptionUi(DisplayName: "精细调节低能量配比\nFine control at low power") { CanReset = true });
-            section.BindExisting(NoWasteResources, new OptionUi(DisplayName: "缺料时节约原料\nPrevent material waste") { CanReset = true });
-            section.BindExisting(ReverseStarCannonShellAlignDirection, new OptionUi(DisplayName: "反转恒星炮壳层朝向\nReverse star cannon alignment") { CanReset = true });
-            section.BindExisting(ShowIAUIWhenOpenDE, new OptionUi(DisplayName: "自动显示星际组装厂面板\nAuto-show assembly panel") { CanReset = true });
-            section.BindExisting(StarCannonOnly, new OptionUi(DisplayName: "仅允许戴森球和恒星炮\nDyson spheres and cannons only") { CanReset = true });
-            section.BindExisting(EnableLandingProtection, new OptionUi(DisplayName: "物流船降落保护\nLogistics vessel landing assist") { CanReset = true });
-
-            IASpdFactor.SettingChanged += (_, _) => StarAssembly.ApplySpeedFactor();
-            EnableLandingProtection.SettingChanged += (_, _) => MmsSync.LandingProtectionChanged();
+            IASpdFactor.Changed += _ => StarAssembly.ApplySpeedFactor();
+            EnableLandingProtection.Changed += _ => MmsSync.LandingProtectionChanged();
         }
 
         public void Awake()
@@ -77,6 +75,11 @@ namespace MoreMegaStructure
             Icons.FromResources(tabIcon, mod.Guid, MMSProtos.Icon("megaStructureTabIcon"));
             var tab = mod.AddTab("MegaStructures:MegaStructuresTab", "巨构建筑", "Megastructures", tabIcon);
             MMSProtos.Register(mod, tab);
+            mod.Text("MMS.StarAction", "恒星炮开火", "Fire star cannon");
+            mod.KeyBind(GUID + ":star-action", "MMS.StarAction", "R", () =>
+            {
+                if (!VFInput.inputing && UIRoot.instance?.uiGame?.starmap?.active == true) StarCannon.OnFireButtonClick();
+            });
             mod.DataFinalFixes(_ => MmsProfiler.Register(mod));
             Lifecycle.OnBeforeLoad(_ => loading = true);
             Lifecycle.OnAfterLoad(() => loading = false);
@@ -98,7 +101,6 @@ namespace MoreMegaStructure
             Harmony.CreateAndPatchAll(typeof(MoreMegaStructure));
             Harmony.CreateAndPatchAll(typeof(UIStarCannon));
             Harmony.CreateAndPatchAll(typeof(UIMechaWindowPatcher));
-            Harmony.CreateAndPatchAll(typeof(UIDialogPatch));
             Harmony.CreateAndPatchAll(typeof(UIStationWindowPatcher));
             Harmony.CreateAndPatchAll(typeof(UIWarpArray));
         }
@@ -124,10 +126,6 @@ namespace MoreMegaStructure
                     lastRefreshSecond = lastEditorTick / 60;
                     MegaStructures.RefreshEditor();
                 }
-            }
-            if (Input.GetKeyDown(KeyCode.R) && UIRoot.instance.uiGame.starmap.active && !VFInput.inputing)
-            {
-                StarCannon.OnFireButtonClick();
             }
         }
 

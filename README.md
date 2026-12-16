@@ -41,7 +41,7 @@
 
 ## Nicoll-Dyson Beam (Star Cannon)
 
-Research the Nicoll-Dyson Beam to build one star cannon per galaxy. Select a different star system or a Dark Fog hive on the star map and press R to fire.
+Research the Nicoll-Dyson Beam to build one star cannon per galaxy. Select a different star system or a Dark Fog hive on the star map and press R (rebindable in the key settings) to fire.
 
 ### Other Tips
 
@@ -173,7 +173,7 @@ v0.2.0: The basic research speed of the Science Nexus has been reduced to 1/10;
 
 ## 尼科尔·戴森光束（恒星炮）
 
-解锁尼科尔·戴森光束科技后，全星区可以建造一座恒星炮。打开星图，选中其他恒星系或其中的黑雾巢穴，按 R 开火。
+解锁尼科尔·戴森光束科技后，全星区可以建造一座恒星炮。打开星图，选中其他恒星系或其中的黑雾巢穴，按 R（可在按键设置中更改）开火。
 
 ### 其他提示
 

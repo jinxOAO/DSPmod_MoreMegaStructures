@@ -2497,20 +2497,6 @@ namespace MoreMegaStructure
             }
         }
 
-        private static int RemapRecipeId(int recipeId, ProtoIdRemapTable remap)
-        {
-            if (recipeId <= 0 || remap == null)
-                return recipeId;
-            return remap.TryMap(ProtoKind.Recipe, recipeId, out int mapped) ? mapped : 0;
-        }
-
-        private static int RemapItemId(int itemId, ProtoIdRemapTable remap)
-        {
-            if (itemId <= 0 || remap == null)
-                return itemId;
-            return remap.TryMap(ProtoKind.Item, itemId, out int mapped) ? mapped : 0;
-        }
-
         private static void ReadSlots(BinaryReader r, int slotCountInSave, int starIndex, int capacity, ProtoIdRemapTable remap)
         {
             for (int j = 0; j < slotCountInSave; j++)
@@ -2521,7 +2507,7 @@ namespace MoreMegaStructure
                 double incProgressValue = r.ReadDouble();
                 if (starIndex < capacity && j < slotCount)
                 {
-                    recipeIds[starIndex][j] = RemapRecipeId(recipeId, remap);
+                    recipeIds[starIndex][j] = remap?.MapOrDefault(ProtoKind.Recipe, recipeId) ?? recipeId;
                     weights[starIndex][j] = weight;
                     progress[starIndex][j] = progressValue;
                     incProgress[starIndex][j] = incProgressValue;
@@ -2585,7 +2571,8 @@ namespace MoreMegaStructure
             if (keep) EnsureStorageForStar(index);
             for (int j = 0; j < count; j++)
             {
-                int item = RemapItemId(reader.ReadInt32(), remap);
+                int savedItem = reader.ReadInt32();
+                int item = remap?.MapOrDefault(ProtoKind.Item, savedItem) ?? savedItem;
                 int amount = reader.ReadInt32();
                 int inc = reader.ReadInt32();
                 if (!keep || item <= 0 || amount <= 0) continue;
@@ -2650,8 +2637,9 @@ namespace MoreMegaStructure
         {
             var stars = MegaStructures.GetStarsWith(MoreMegaStructure.AssemblyKey);
             w.Write(stars.Count);
-            foreach (int index in stars)
+            for (int i = 0; i < stars.Count; i++)
             {
+                int index = stars[i];
                 w.Write(index);
                 for (int slot = 0; slot < slotCount; slot++)
                 {

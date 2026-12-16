@@ -1,4 +1,5 @@
-﻿using HarmonyLib;
+﻿using DSPCore;
+using HarmonyLib;
 using System;
 using UnityEngine;
 using UnityEngine.UI;
@@ -65,22 +66,16 @@ namespace MoreMegaStructure
             cursorViewRect = GameObject.Find("UI Root/Overlay Canvas/In Game/Starmap UIs/starmap-screen-ui/cursor-view").GetComponent<RectTransform>();
             bgRect = GameObject.Find("UI Root/Overlay Canvas/In Game/Starmap UIs/starmap-screen-ui/cursor-view/bg").GetComponent <RectTransform>();
 
-            FireButton1Obj = GameObject.Instantiate(fastTravelButtonObj, parent1);
+            FireButton1UIButton = UiNodeFactory.CloneButton(fastTravelButtonObj, parent1,
+                new UiButtonDescriptor("fire-star-cannon", "恒星炮开火标题".Translate(), "恒星炮开火描述".Translate()),
+                () => StarCannon.OnFireButtonClick());
+            FireButton1Obj = FireButton1UIButton.gameObject;
             FireButton1Obj.SetActive(true);
-            FireButton1Obj.name = "fire-star-cannon"; //名字
             FireButton1Obj.GetComponent<RectTransform>().pivot = new Vector2(0, 1);
-            //FireButton1Obj.transform.localPosition = new Vector3(30, -95, 0); // 位置
-            //FireButton1Obj.GetComponent<RectTransform>().sizeDelta = new Vector2(220, 28); // 按钮大小
             FireButton1Text = FireButton1Obj.transform.Find("button-text").GetComponent<Text>();
             FireButton1Text.text = "恒星炮开火按钮文本".Translate();
-            GameObject.DestroyImmediate(FireButton1Obj.GetComponent<Button>());
-            FireButton1 = FireButton1Obj.AddComponent<Button>();
+            FireButton1 = FireButton1Obj.GetComponent<Button>();
             FireButton1.interactable = true;
-            FireButton1.onClick.AddListener(() => { StarCannon.OnFireButtonClick(); });
-
-            FireButton1UIButton = FireButton1Obj.GetComponent<UIButton>();
-            FireButton1UIButton.tips.tipTitle = "恒星炮开火标题".Translate();
-            FireButton1UIButton.tips.tipText = "恒星炮开火描述".Translate();
             FireButton1UIButton.tips.delay = 0.1f;
             FireButton1UIButton.tips.width = 260;
             FireButton1UIButton.tips.offset = new Vector2(230, 0);

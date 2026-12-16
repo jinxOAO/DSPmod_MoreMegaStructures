@@ -25,7 +25,12 @@ namespace MoreMegaStructure
             internal long Energy;
             internal long WarehouseId = Multiplayer.IsHost ? BitConverter.ToInt64(Guid.NewGuid().ToByteArray(), 0) | 1 : 0;
             internal bool Build = true, Spray = true;
-            internal byte[] LastSent;
+            internal readonly SnapshotPublisher Publisher;
+
+            internal Settings(int star)
+            {
+                Publisher = new SnapshotPublisher(w => WriteStar(w, star), write => MmsSync.Send(State, write));
+            }
         }
 
         private static readonly Dictionary<int, Settings> settings = new Dictionary<int, Settings>();
@@ -54,7 +59,7 @@ namespace MoreMegaStructure
 
         private static Settings For(int star)
         {
-            if (!settings.TryGetValue(star, out var value)) settings.Add(star, value = new Settings());
+            if (!settings.TryGetValue(star, out var value)) settings.Add(star, value = new Settings(star));
             return value;
         }
 
@@ -316,13 +321,7 @@ namespace MoreMegaStructure
             if (rebuild && MoreMegaStructure.curStar?.index == star) RefreshUI();
         }
 
-        private static void Publish(int star)
-        {
-            var options = For(star);
-            var state = Multiplayer.Write(w => WriteStar(w, star));
-            if (options.LastSent != null && state.SequenceEqual(options.LastSent)) return;
-            if (MmsSync.Send(State, w => w.Write(state))) options.LastSent = state;
-        }
+        private static void Publish(int star) => For(star).Publisher.Publish();
 
         // 正数物品 ID 表示产出，负数表示消耗，0 表示科研哈希。只回放统计，不写科技进度。
         internal static void Record(int star, int item, long amount)
@@ -339,7 +338,8 @@ namespace MoreMegaStructure
         {
             bool priority = MoreMegaStructure.isRemoteReceiveingGear;
             if (lastPriority != priority && MmsSync.Send(MmsSync.Prefix + "priority", w => w.Write(priority))) lastPriority = priority;
-            foreach (int star in MegaStructures.GetStarsWith(MoreMegaStructure.AssemblyKey)) Publish(star);
+            var assemblyStars = MegaStructures.GetStarsWith(MoreMegaStructure.AssemblyKey);
+            for (int i = 0; i < assemblyStars.Count; i++) Publish(assemblyStars[i]);
             lock (totals)
             {
                 if (totals.Count == 0) return;
@@ -388,8 +388,9 @@ namespace MoreMegaStructure
             w.Write(MoreMegaStructure.isRemoteReceiveingGear);
             var stars = MegaStructures.GetStarsWith(MoreMegaStructure.AssemblyKey);
             w.Write(stars.Count);
-            foreach (int star in stars)
+            for (int i = 0; i < stars.Count; i++)
             {
+                int star = stars[i];
                 byte[] data = Multiplayer.Write(writer => WriteStar(writer, star));
                 w.Write(data.Length);
                 w.Write(data);
