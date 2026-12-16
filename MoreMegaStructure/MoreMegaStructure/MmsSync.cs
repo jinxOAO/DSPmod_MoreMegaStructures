@@ -19,7 +19,7 @@ namespace MoreMegaStructure
 
         internal static void Register(ModContext mod, string version)
         {
-            string protocol = FormattableString.Invariant($"{version}/2/{MoreMegaStructure.StarCannonOnly.Value}/{MoreMegaStructure.IASpdFactor.Value:R}/{MoreMegaStructure.NoWasteResources.Value}/{MoreMegaStructure.NonlinearEnergy.Value}/{MoreMegaStructure.ReverseStarCannonShellAlignDirection.Value}/{MoreMegaStructure.EnableLandingProtection.Value}");
+            string protocol = FormattableString.Invariant($"{version}/2.1/{MoreMegaStructure.StarCannonOnly.Value}/{MoreMegaStructure.IASpdFactor.Value:R}/{MoreMegaStructure.NoWasteResources.Value}/{MoreMegaStructure.NonlinearEnergy.Value}/{MoreMegaStructure.ReverseStarCannonShellAlignDirection.Value}/{MoreMegaStructure.EnableLandingProtection.Value}");
             mod.RegisterModSyncWhenWorldReady(protocol, WriteJoin, ReadJoin, (host, local) => host == local);
             Multiplayer.OnSessionChanged(SessionChanged);
             Multiplayer.OnPlayerLeft(PlayerLeft);
@@ -120,7 +120,8 @@ namespace MoreMegaStructure
             mod.RegisterHostRelay(id, (bytes, context) =>
             {
                 ushort sender = context.SenderPlayerId;
-                if (!Multiplayer.IsHost || context.IsLocalEcho || context.SenderIsHost || sender == 0 || !GameMain.isRunning
+                if (!Multiplayer.IsHost || context.IsLocalEcho || context.SenderIsHost || sender == 0
+                    || sender == Multiplayer.Session.LocalPlayerId || !GameMain.isRunning
                     || room == 0 || bytes.Length < 16 || bytes.Length > maxLength || DSPGame.IsMenuDemo || MoreMegaStructure.loading) return;
                 var players = Multiplayer.Session.Players;
                 if (players.Count > 0 && !players.Contains(sender)) return;

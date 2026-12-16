@@ -6,32 +6,36 @@ using static MoreMegaStructure.StarAssembly;
 
 namespace MoreMegaStructure
 {
-    // 主机独占仓库，玩家独占自己的背包。每人同时只有一单，重发沿用订单号和主机凭证。
+    // 主机按凭证结算，客户端只授权本次交易。重发请求或回执都不能再次扣包或发货。
     internal static class AssemblyTransfer
     {
         private const string Request = MmsSync.Prefix + "transfer";
         private const string Grant = MmsSync.Prefix + "grant";
-        private const string Receipt = MmsSync.Prefix + "receipt";
+        private const string Authorize = MmsSync.Prefix + "authorize";
         private const string Complete = MmsSync.Prefix + "complete";
         private const int Interval = 120, Capacity = 10000, MaxInc = 10;
         private static readonly long Second = Stopwatch.Frequency;
         private enum Kind : byte { Withdraw, Deposit, Supply }
+        private enum Phase { Offered, Taking, Giving }
 
         private sealed class Order
         {
             internal long Id, WarehouseId, Ticket, Deadline, RetryAt;
             internal Kind Kind;
-            internal int Star, Item, Count, Actual, Points;
-            internal bool Submitted;
+            internal Phase Phase;
+            internal int Star, Item, Count, Added;
+            internal string DeliveryKey;
+            internal bool Unknown;
             internal Dictionary<int, int> Warehouse;
         }
 
         private static readonly Dictionary<ushort, Order> offers = new Dictionary<ushort, Order>();
         private static readonly Dictionary<ushort, Order> completed = new Dictionary<ushort, Order>();
-        private static readonly Dictionary<ushort, long> lastSupply = new Dictionary<ushort, long>();
+        // 空值表示上次补给已转待领或结果未知，离房前暂停自动申请，避免按同一缺口反复扣仓。
+        private static readonly Dictionary<ushort, long?> lastSupply = new Dictionary<ushort, long?>();
         private static readonly List<ushort> waiting = new List<ushort>();
         private static readonly List<ushort> expired = new List<ushort>();
-        private static Order local, manual, unresolved;
+        private static Order local, manual;
         private static long nextId, priorityUntil;
 
         internal static void Register(ModContext mod)
@@ -44,25 +48,25 @@ namespace MoreMegaStructure
                 Count = r.ReadInt32(), WarehouseId = r.ReadInt64()
             }));
             MmsSync.Packet(mod, Grant, r => Prepare(r.ReadInt64(), r.ReadInt64(), r.ReadInt32(), r.ReadInt32()));
-            MmsSync.Relay(mod, Receipt, 40, (r, player) => Settle(player, r.ReadInt64(), r.ReadInt64(), r.ReadInt32(), r.ReadInt32()));
-            MmsSync.Packet(mod, Complete, r => Close(r.ReadInt64(), r.ReadInt64(), r.ReadInt32(), r.ReadInt32()), ordered: false);
+            MmsSync.Relay(mod, Authorize, 36, (r, player) => Settle(player, r.ReadInt64(), r.ReadInt64(), r.ReadInt32()));
+            MmsSync.Packet(mod, Complete, r => Close(r.ReadInt64(), r.ReadInt64(), r.ReadInt32(), r.ReadBoolean()), ordered: false);
         }
 
         internal static void Reset()
         {
-            if (local?.Submitted == true && local.Actual > 0) WarnUnknown(local);
+            if (local != null && local.Ticket != 0 && local.Count > 0) WarnUnknown(local);
             offers.Clear();
             completed.Clear();
             lastSupply.Clear();
             waiting.Clear();
             expired.Clear();
-            local = manual = unresolved = null;
+            local = manual = null;
             nextId = priorityUntil = 0;
         }
 
         internal static void PlayerLeft(ushort player)
         {
-            // 未提交的额度没有动过库存。已提交的结果可能已入包，离线不反向记账。
+            // 在途发货和待领记录由 DSPCore 管理，离房只释放本模组的预留。
             offers.Remove(player);
             waiting.Remove(player);
             completed.Remove(player);
@@ -75,12 +79,12 @@ namespace MoreMegaStructure
             if (!Multiplayer.IsHost || offers.Count == 0) return;
             expired.Clear();
             foreach (var pair in offers)
-                if (pair.Value.Star == star) expired.Add(pair.Key);
+                if (pair.Value.Star == star && pair.Value.Phase == Phase.Offered) expired.Add(pair.Key);
             foreach (ushort player in expired) Finish(player, offers[player]);
         }
 
         private static void WarnUnknown(Order order) => Diagnostics.Warn(MoreMegaStructure.GUID, "assembly.transfer",
-            $"交易结果未确认，未自动补发。订单 {order.Id}，{order.Kind}，恒星 {order.Star}，物品 {order.Item}，数量 {order.Actual}，增产点数 {order.Points}。");
+            $"交易结果未确认。订单 {order.Id}，{order.Kind}，恒星 {order.Star}，物品 {order.Item}，请求数量 {order.Count}。");
 
         // 单调时钟独立于游戏倍速和暂停。重发只改变下一次发送时间，不延长额度或等待期限。
         internal static void Update()
@@ -92,17 +96,21 @@ namespace MoreMegaStructure
                 foreach (var pair in offers)
                     if (now >= pair.Value.Deadline) expired.Add(pair.Key);
                 foreach (ushort player in expired)
-                    if (offers.TryGetValue(player, out var offer)) Finish(player, offer);
+                {
+                    if (!offers.TryGetValue(player, out var offer)) continue;
+                    // DSPCore 通常在 10 秒内回调。异常中断时只释放预留，绝不重试背包写入。
+                    bool unknown = offer.Phase != Phase.Offered;
+                    if (unknown) WarnUnknown(offer);
+                    Finish(player, offer, unknown: unknown);
+                }
             }
             if (local == null || !Multiplayer.IsClient) return;
             if (now >= local.Deadline)
             {
                 var order = local;
                 local = null;
-                if (order.Submitted && order.Actual > 0)
+                if (order.Ticket != 0 && order.Count > 0)
                 {
-                    // 可能已在主机结单。仅允许匹配的迟到结单再处理一次，禁止猜测退款。
-                    unresolved = order;
                     WarnUnknown(order);
                     UIRealtimeTip.Popup("MMS.TransferUnknown".Translate());
                 }
@@ -119,19 +127,8 @@ namespace MoreMegaStructure
             return limit >= 3000 ? Capacity : Math.Max(0, limit - package.GetItemCount(MMSProtos.IntegratedComponentId));
         }
 
-        private static int Fits(int item, int count)
-        {
-            var package = GameMain.mainPlayer?.package;
-            if (package == null) return 0;
-            int space = 0;
-            for (int i = 0; i < package.size && space < count; i++)
-            {
-                var grid = package.grids[i];
-                if (grid.itemId == item) space += Math.Max(0, grid.stackSize - grid.count);
-                else if (grid.itemId == 0 && grid.filter == 0) space += StorageComponent.itemStackCount[item];
-            }
-            return Math.Min(count, space);
-        }
+        private static int Fits(int item, int count) => count > 0 && Multiplayer.TryGetPlayerInventory(0, out var snapshot)
+            ? Math.Min(count, snapshot.EstimateFreeSpace(item)) : 0;
 
         internal static void Tick(long time)
         {
@@ -188,24 +185,17 @@ namespace MoreMegaStructure
                 });
                 return;
             }
-            bool previous = order.Submitted;
-            order.Submitted = true;
-            bool sent;
             try
             {
-                sent = MmsSync.Request(Receipt, w =>
+                MmsSync.Request(Authorize, w =>
                 {
-                    w.Write(order.Id); w.Write(order.Ticket); w.Write(order.Actual); w.Write(order.Points);
+                    w.Write(order.Id); w.Write(order.Ticket); w.Write(order.Count);
                 });
             }
             catch (Exception ex)
             {
-                // 传输抛错时无法确定对端是否收到，保留原凭证重试。
-                Diagnostics.Warn(MoreMegaStructure.GUID, Receipt, $"订单 {order.Id} 发送回执时出错。{ex}");
-                return;
+                Diagnostics.Warn(MoreMegaStructure.GUID, Authorize, $"订单 {order.Id} 发送授权时出错。{ex}");
             }
-            // 仅首次回执明确未发出时可以直接退款。
-            if (!sent && !previous) Close(order.Id, order.Ticket, 0, 0);
         }
 
         private static void Accept(ushort player, Order order)
@@ -218,6 +208,7 @@ namespace MoreMegaStructure
             }
             if (offers.TryGetValue(player, out var previous))
             {
+                if (previous.Phase != Phase.Offered) return;
                 if (Stopwatch.GetTimestamp() >= previous.Deadline) Finish(player, previous);
                 else if (order.Id == previous.Id && previous.Ticket != 0) Deliver(player, previous);
                 return;
@@ -227,7 +218,7 @@ namespace MoreMegaStructure
             if (order.Kind == Kind.Supply)
             {
                 if (order.Star != -1 || order.Item != MMSProtos.IntegratedComponentId || order.WarehouseId != 0
-                    || lastSupply.TryGetValue(player, out long tick) && GameMain.gameTick - tick < Interval / 2)
+                    || lastSupply.TryGetValue(player, out var tick) && (!tick.HasValue || GameMain.gameTick - tick.Value < Interval / 2))
                 { Finish(player, order); return; }
                 lastSupply[player] = GameMain.gameTick;
                 priorityUntil = GameMain.gameTick + Interval;
@@ -312,117 +303,184 @@ namespace MoreMegaStructure
                 || Stopwatch.GetTimestamp() >= order.Deadline) return;
             if (order.Ticket != 0)
             {
-                if (ticket == order.Ticket && order.Submitted) Submit(order);
+                if (ticket == order.Ticket && Multiplayer.IsClient) Submit(order);
                 return;
             }
             order.Ticket = ticket;
-            order.Deadline = Stopwatch.GetTimestamp() + 25 * Second;
-            // 额度只允许扣包一次。取货回执只报告能接收的数量，结单之前不入包。
-            var package = GameMain.mainPlayer?.package;
+            order.Deadline = Stopwatch.GetTimestamp() + 35 * Second;
+            // 回执只授权数量。断线或额度失效时，客户端尚未自行扣包。
             bool valid = order.Kind == Kind.Supply || MmsSync.AssemblyExists(order.Star)
                 && order.WarehouseId == AssemblySync.WarehouseId(order.Star) && IsOutput(order.Star, item);
-            if (valid && package != null && order.Kind == Kind.Deposit)
-            {
-                int before = package.GetItemCount(item, out int beforePoints);
-                try { order.Actual = package.TakeItem(item, count, out order.Points); }
-                catch (Exception ex)
-                {
-                    // 背包变更通知可能在扣款后抛错。按可核实的差额退回，未知结果留给玩家核对。
-                    int removed = before - package.GetItemCount(item, out int remainingPoints);
-                    int points = beforePoints - remainingPoints;
-                    Diagnostics.Warn(MoreMegaStructure.GUID, "assembly.deposit", $"订单 {id} 扣包异常，数量差 {removed}，增产点数差 {points}。{ex}");
-                    if ((uint)removed <= count && (uint)points <= removed * MaxInc)
-                    {
-                        order.Actual = removed;
-                        order.Points = points;
-                    }
-                    else UIRealtimeTip.Popup("MMS.TransferUnknown".Translate());
-                    Close(id, ticket, 0, 0);
-                    return;
-                }
-            }
-            else if (valid && package != null)
-                order.Actual = Fits(item, order.Kind == Kind.Supply ? Math.Min(count, Demand()) : count);
-            if (Multiplayer.IsHost) Settle(0, id, ticket, order.Actual, order.Points);
+            if (!valid || GameMain.mainPlayer?.package == null) order.Count = 0;
+            else if (order.Kind == Kind.Deposit) order.Count = Math.Min(count, GameMain.mainPlayer.package.GetItemCount(item));
+            else order.Count = Fits(item, order.Kind == Kind.Supply ? Math.Min(count, Demand()) : count);
+            if (Multiplayer.IsHost) Settle(0, id, ticket, order.Count);
             else Submit(order);
         }
 
-        private static void Settle(ushort player, long id, long ticket, int actual, int points)
+        private static bool TryGetStock(Order order, out int stock, out int inc)
+        {
+            stock = inc = 0;
+            int star = order.Star, item = order.Item;
+            if (!MmsSync.AssemblyExists(star) || order.WarehouseId != AssemblySync.WarehouseId(star)
+                || !productStorage.TryGetValue(star, out var warehouse) || !ReferenceEquals(order.Warehouse, warehouse)
+                || !IsOutput(star, item) || !warehouse.TryGetValue(item, out stock) || stock < 0
+                || !productStorageInc.TryGetValue(star, out var increments)) return false;
+            increments.TryGetValue(item, out inc);
+            return inc >= 0 && inc <= (long)stock * MaxInc;
+        }
+
+        private static void Settle(ushort player, long id, long ticket, int count)
         {
             if (completed.TryGetValue(player, out var done) && done.Id == id && done.Ticket == ticket)
             { Confirm(player, done); return; }
-            if (!offers.TryGetValue(player, out var order) || order.Id != id || ticket == 0 || order.Ticket != ticket) return;
-            int star = order.Star, item = order.Item;
-            bool deposit = order.Kind == Kind.Deposit;
-            // 重建后的同星仓库有新代号。结单时还要核对原字典、当前配方、库存和容量。
-            if (Stopwatch.GetTimestamp() >= order.Deadline || actual <= 0 || actual > order.Count
-                || (uint)points > actual * MaxInc || !deposit && points != 0 || !MmsSync.AssemblyExists(star)
-                || order.WarehouseId != AssemblySync.WarehouseId(star) || !ReferenceEquals(order.Warehouse, productStorage[star])
-                || !IsOutput(star, item) || !order.Warehouse.TryGetValue(item, out int stock) || stock < 0
-                || deposit && stock > Capacity - actual)
+            if (!offers.TryGetValue(player, out var order) || order.Id != id || ticket == 0 || order.Ticket != ticket
+                || order.Phase != Phase.Offered) return;
+            if (Stopwatch.GetTimestamp() >= order.Deadline || count <= 0 || count > order.Count
+                || !TryGetStock(order, out int stock, out int inc))
             { Finish(player, order); return; }
-            var increments = productStorageInc[star];
-            increments.TryGetValue(item, out int inc);
-            if (inc < 0 || inc > (long)stock * MaxInc) { Finish(player, order); return; }
-            if (!deposit)
+            if (player != 0)
             {
-                if (stock == 0) { Finish(player, order); return; }
-                actual = Math.Min(actual, stock);
-                points = (int)((long)inc * actual / stock);
+                // DSPCore 入队会去除首尾空白，重连按原名精确匹配。先确认身份能用于补发。
+                if (!Multiplayer.TryGetPlayerInventory(player, out var snapshot) || !snapshot.IsConnected
+                    || snapshot.PlayerId != player || string.IsNullOrWhiteSpace(snapshot.Username)
+                    || snapshot.Username != snapshot.Username.Trim())
+                { Finish(player, order); return; }
+                order.DeliveryKey = snapshot.Username;
             }
-            order.Warehouse[item] = deposit ? stock + actual : stock - actual;
-            increments[item] = deposit ? inc + points : inc - points;
-            Finish(player, order, actual, points);
+            order.Count = count;
+            if (order.Kind == Kind.Deposit)
+            {
+                if (stock > Capacity - count) { Finish(player, order); return; }
+                order.Phase = Phase.Taking;
+                order.Deadline = Stopwatch.GetTimestamp() + 15 * Second;
+                if (player == 0) TakeLocal(order);
+                else Multiplayer.RequestTakePlayerItem(player, order.Item, count, result => Taken(player, order, result));
+                return;
+            }
+            if (stock == 0) { Finish(player, order); return; }
+            count = Math.Min(count, stock);
+            int points = (int)((long)inc * count / stock);
+            order.Warehouse[order.Item] = stock - count;
+            productStorageInc[order.Star][order.Item] = inc - points;
+            Give(player, order, count, points);
         }
 
-        private static void Finish(ushort player, Order order, int actual = 0, int points = 0)
+        private static void TakeLocal(Order order)
         {
+            var package = GameMain.mainPlayer.package;
+            int before = package.GetItemCount(order.Item, out int beforePoints);
+            int count, points;
+            try { count = package.TakeItem(order.Item, order.Count, out points); }
+            catch (Exception ex)
+            {
+                // 背包变更通知可能在扣款后抛错，只退回可核实的差额。
+                count = before - package.GetItemCount(order.Item, out int remainingPoints);
+                points = beforePoints - remainingPoints;
+                Diagnostics.Warn(MoreMegaStructure.GUID, "assembly.deposit", $"订单 {order.Id} 扣包异常，数量差 {count}，增产点数差 {points}。{ex}");
+                if (count > 0 && count <= order.Count && (uint)points <= count * MaxInc) Give(0, order, count, points);
+                else Finish(0, order, unknown: count != 0 || points != 0);
+                return;
+            }
+            Deposit(0, order, count, points);
+        }
+
+        private static void Taken(ushort player, Order order, PlayerInventoryResult result)
+        {
+            if (!offers.TryGetValue(player, out var current) || current != order || order.Phase != Phase.Taking) return;
+            int count = result.ActualCount;
+            if ((result.Status == PlayerInventoryResultStatus.Succeeded && count == order.Count
+                || result.Status == PlayerInventoryResultStatus.Partial && count > 0 && count < order.Count)
+                && result.RemainingCount == order.Count - count
+                && (uint)result.ActualInc <= count * MaxInc)
+            {
+                Deposit(player, order, count, result.ActualInc);
+                return;
+            }
+            // 丢失扣包回执时无法推断是否已扣款，禁止再扣、入仓或猜测退款。
+            bool unknown = result.Status != PlayerInventoryResultStatus.Rejected || count != 0 || result.ActualInc != 0;
+            if (unknown) Diagnostics.Warn(MoreMegaStructure.GUID, Authorize, $"玩家 {player} 订单 {order.Id} 扣包未确认，物品 {order.Item}，请求数量 {order.Count}，{result.Status}。{result.Message}");
+            Finish(player, order, unknown: unknown);
+        }
+
+        private static void Deposit(ushort player, Order order, int count, int points)
+        {
+            if (count <= 0) { Finish(player, order); return; }
+            // 扣包期间可能拆仓、换配方或满仓。只退已经扣走的物品和增产点数。
+            if (!TryGetStock(order, out int stock, out int inc) || stock > Capacity - count)
+            { Give(player, order, count, points); return; }
+            order.Warehouse[order.Item] = stock + count;
+            productStorageInc[order.Star][order.Item] = inc + points;
+            Finish(player, order);
+        }
+
+        private static void Give(ushort player, Order order, int count, int points)
+        {
+            // 先退出预留阶段。远端入包、离线待领和重连补发只交给 DSPCore。
+            order.Phase = Phase.Giving;
+            order.Deadline = Stopwatch.GetTimestamp() + 15 * Second;
+            order.Warehouse = null;
+            if (player == 0)
+            {
+                int added;
+                try { added = GameMain.mainPlayer.TryAddItemToPackage(order.Item, count, points, true); }
+                catch (Exception ex)
+                {
+                    Diagnostics.Warn(MoreMegaStructure.GUID, "assembly.transfer", $"订单 {order.Id} 入包异常，物品 {order.Item}，数量 {count}，增产点数 {points}。{ex}");
+                    Finish(player, order, unknown: true);
+                    return;
+                }
+                Finish(player, order, added);
+                return;
+            }
+            Multiplayer.RequestGivePlayerItem(player, order.Item, count, points, result =>
+            {
+                if (!offers.TryGetValue(player, out var current) || current != order || order.Phase != Phase.Giving) return;
+                if (result.Status == PlayerInventoryResultStatus.QueuedForReconnect)
+                {
+                    if (order.Kind == Kind.Supply) lastSupply[player] = null;
+                    Finish(player, order);
+                    return;
+                }
+                // 原版只返回主背包新增量，余量可能已进物流背包或掉落，不能再次发放。
+                if ((result.Status == PlayerInventoryResultStatus.Succeeded || result.Status == PlayerInventoryResultStatus.Partial
+                    || result.Status == PlayerInventoryResultStatus.Rejected) && (uint)result.ActualCount <= count)
+                { Finish(player, order, result.ActualCount); return; }
+                Diagnostics.Warn(MoreMegaStructure.GUID, Complete, $"玩家 {player} 订单 {order.Id} 发货未确认，物品 {order.Item}，数量 {count}，增产点数 {points}，{result.Status}。{result.Message}");
+                Finish(player, order, unknown: true);
+            }, reconnectDeliveryKey: order.DeliveryKey);
+        }
+
+        private static void Finish(ushort player, Order order, int added = 0, bool unknown = false)
+        {
+            if (unknown && player != 0 && order.Kind == Kind.Supply) lastSupply[player] = null;
             offers.Remove(player);
             waiting.Remove(player);
             order.Warehouse = null;
-            order.Actual = actual;
-            order.Points = points;
-            // 先记结果再发送。结单丢失时只重发该结果，永远不再改仓。
+            order.Added = added;
+            order.Unknown = unknown;
             completed[player] = order;
             Confirm(player, order);
         }
 
         private static void Confirm(ushort player, Order order)
         {
-            if (player == 0) Close(order.Id, order.Ticket, order.Actual, order.Points);
+            if (player == 0) Close(order.Id, order.Ticket, order.Added, order.Unknown);
             else MmsSync.Send(Complete, w =>
             {
-                w.Write(order.Id); w.Write(order.Ticket); w.Write(order.Actual); w.Write(order.Points);
+                w.Write(order.Id); w.Write(order.Ticket); w.Write(order.Added); w.Write(order.Unknown);
             }, player);
         }
 
-        private static void Close(long id, long ticket, int actual, int points)
+        // 结单只关闭订单、显示提示，重发和迟到都不会再改动背包。
+        private static void Close(long id, long ticket, int added, bool unknown)
         {
-            var order = local?.Id == id ? local : unresolved;
+            var order = local;
             if (order == null || order.Id != id || order.Ticket != 0 && order.Ticket != ticket
-                || (uint)actual > order.Actual || (uint)points > actual * MaxInc) return;
-            bool deposit = order.Kind == Kind.Deposit;
-            if (actual > 0 && (ticket == 0 || deposit && (actual != order.Actual || points != order.Points))) return;
-            if (order == local) local = null;
-            else unresolved = null;
-            if (deposit)
-            {
-                if (actual != 0) return;
-                actual = order.Actual;
-                points = order.Points;
-            }
-            if (actual <= 0) return;
-            // 消费结单后再调用背包 API。等待期间背包被填满时由游戏转入物流背包或掉落。
-            try
-            {
-                int added = GameMain.mainPlayer.TryAddItemToPackage(order.Item, actual, points, true);
-                if (added > 0 && !VFInput.inFullscreenGUI) UIItemup.Up(order.Item, added);
-            }
-            catch (Exception ex)
-            {
-                Diagnostics.Warn(MoreMegaStructure.GUID, "assembly.transfer", $"订单 {id} 入包异常，物品 {order.Item}，数量 {actual}，增产点数 {points}。{ex}");
-                UIRealtimeTip.Popup("MMS.TransferUnknown".Translate());
-            }
+                || (uint)added > order.Count || added > 0 && ticket == 0) return;
+            local = null;
+            if (unknown) UIRealtimeTip.Popup("MMS.TransferUnknown".Translate());
+            else if (added > 0 && !VFInput.inFullscreenGUI) UIItemup.Up(order.Item, added);
         }
     }
 }
