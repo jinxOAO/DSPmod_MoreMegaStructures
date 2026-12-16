@@ -40,7 +40,7 @@ namespace MoreMegaStructure
 
         private void RegisterOptions(ModContext mod)
         {
-            var section = mod.OptionsSection("config", "MoreMegaStructure");
+            var section = mod.OptionsSection("config", "MoreMegaStructure").ForSettingsPage();
             IASpdFactor = Config.Bind<double>(section.SectionName, "InterstellarAssemblySpeedFactor", 0.2,
                 "Higher values increase output at the same power. 同等功率下，倍率越高，产量越大。");
             NonlinearEnergy = Config.Bind<bool>(section.SectionName, "NonlinearEnergyAssignmentAdjust2", true,
