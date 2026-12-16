@@ -1,5 +1,4 @@
 ﻿using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using BepInEx;
 using BepInEx.Configuration;
@@ -42,54 +41,30 @@ namespace MoreMegaStructure
         private void RegisterOptions(ModContext mod)
         {
             var section = mod.OptionsSection("config", "MoreMegaStructure");
-            // DSPCore 在插件配置中用字符串保存所有选项。旧版公开字段保留强类型，只有插件配置负责写盘。
-            var typed = new ConfigFile(Config.ConfigFilePath, false) { SaveOnConfigSet = false };
-            ConfigEntry<T> PublicEntry<T>(string key, T defaultValue)
-            {
-                var raw = (ConfigEntry<string>)Config[section.SectionName, key];
-                var entry = typed.Bind(raw.Definition, defaultValue, raw.Description);
-                entry.SetSerializedValue(raw.Value);
-                bool reading = false;
-                raw.SettingChanged += (_, _) =>
-                {
-                    reading = true;
-                    try { entry.SetSerializedValue(raw.Value); }
-                    finally { reading = false; }
-                };
-                entry.SettingChanged += (_, _) =>
-                {
-                    if (reading) return;
-                    raw.Value = entry.Value is double number
-                        ? number.ToString("R", CultureInfo.InvariantCulture)
-                        : entry.GetSerializedValue();
-                };
-                return entry;
-            }
-
-            ConfigEntry<bool> Toggle(string key, bool defaultValue, string label, string description)
-            {
-                section.Bool(key, defaultValue, description, new OptionUi(DisplayName: label) { CanReset = true });
-                return PublicEntry(key, defaultValue);
-            }
-
-            // Float 提供数值输入校验，原始文本直接按 double 解析，避免倍率先舍入到单精度。
-            const string speedKey = "InterstellarAssemblySpeedFactor";
-            section.Float(speedKey, 0.2f, "Higher values increase output at the same power. 同等功率下，倍率越高，产量越大。",
-                new OptionUi(DisplayName: "星际组装厂速度倍率\nInterstellar Assembly speed") { CanReset = true, Order = -1 });
-            IASpdFactor = PublicEntry(speedKey, 0.2);
-            IASpdFactor.SettingChanged += (_, _) => StarAssembly.ApplySpeedFactor();
-            NonlinearEnergy = Toggle("NonlinearEnergyAssignmentAdjust2", true, "精细调节低能量配比\nFine control at low power",
+            IASpdFactor = Config.Bind<double>(section.SectionName, "InterstellarAssemblySpeedFactor", 0.2,
+                "Higher values increase output at the same power. 同等功率下，倍率越高，产量越大。");
+            NonlinearEnergy = Config.Bind<bool>(section.SectionName, "NonlinearEnergyAssignmentAdjust2", true,
                 "Adjust small energy shares more precisely. 更精细地调整星际组装厂配方的低能量分配比例。");
-            NoWasteResources = Toggle("NoWasteResources", true, "缺料时节约原料\nPrevent material waste",
+            NoWasteResources = Config.Bind<bool>(section.SectionName, "NoWasteResources", true,
                 "Limit consumption to actual output when an ingredient runs short. 缺料时按实际产量消耗其他原料。");
-            ReverseStarCannonShellAlignDirection = Toggle("ReverseStarCannonShellAlignDirection", false, "反转恒星炮壳层朝向\nReverse star cannon alignment",
+            ReverseStarCannonShellAlignDirection = Config.Bind<bool>(section.SectionName, "ReverseStarCannonShellAlignDirection", false,
                 "Aim the south pole of each shell at the target on the next shot. 下次瞄准时用壳层南极对准目标。");
-            ShowIAUIWhenOpenDE = Toggle("AutoShowDEUI", true, "自动显示星际组装厂面板\nAuto-show assembly panel",
+            ShowIAUIWhenOpenDE = Config.Bind<bool>(section.SectionName, "AutoShowDEUI", true,
                 "Show the assembly panel when opening or switching stars. 打开编辑器或切换到星际组装厂时自动显示面板，关闭后保留上次状态。");
-            StarCannonOnly = Toggle("StarCannonOnly", false, "仅允许戴森球和恒星炮\nDyson spheres and cannons only",
+            StarCannonOnly = Config.Bind<bool>(section.SectionName, "StarCannonOnly", false,
                 "Allow only Dyson spheres and star cannons. Restart to refresh recipes. 仅允许建造戴森球和恒星炮，重启游戏后刷新配方列表。");
-            EnableLandingProtection = Toggle("EnableLandingProtection", true, "物流船降落保护\nLogistics vessel landing assist",
+            EnableLandingProtection = Config.Bind<bool>(section.SectionName, "EnableLandingProtection", true,
                 "Raise minimum sail speed for CustomCreateBirthStar or GalacticScale. 使用遗产或 GalacticScale 时提高物流船最低航速，避免无法降落。");
+
+            section.BindExisting(IASpdFactor, new OptionUi(DisplayName: "星际组装厂速度倍率\nInterstellar Assembly speed") { CanReset = true, Order = -1 });
+            section.BindExisting(NonlinearEnergy, new OptionUi(DisplayName: "精细调节低能量配比\nFine control at low power") { CanReset = true });
+            section.BindExisting(NoWasteResources, new OptionUi(DisplayName: "缺料时节约原料\nPrevent material waste") { CanReset = true });
+            section.BindExisting(ReverseStarCannonShellAlignDirection, new OptionUi(DisplayName: "反转恒星炮壳层朝向\nReverse star cannon alignment") { CanReset = true });
+            section.BindExisting(ShowIAUIWhenOpenDE, new OptionUi(DisplayName: "自动显示星际组装厂面板\nAuto-show assembly panel") { CanReset = true });
+            section.BindExisting(StarCannonOnly, new OptionUi(DisplayName: "仅允许戴森球和恒星炮\nDyson spheres and cannons only") { CanReset = true });
+            section.BindExisting(EnableLandingProtection, new OptionUi(DisplayName: "物流船降落保护\nLogistics vessel landing assist") { CanReset = true });
+
+            IASpdFactor.SettingChanged += (_, _) => StarAssembly.ApplySpeedFactor();
             EnableLandingProtection.SettingChanged += (_, _) =>
             {
                 WarpArray.fixSailSpeed = LogisticShipBugCompat.Enabled;
