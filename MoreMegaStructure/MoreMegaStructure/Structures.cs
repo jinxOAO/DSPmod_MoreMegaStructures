@@ -1,8 +1,6 @@
 using System;
 using System.Threading;
 using DSPCore;
-using UnityEngine;
-using UnityEngine.UI;
 
 namespace MoreMegaStructure
 {
@@ -21,7 +19,7 @@ namespace MoreMegaStructure
             void Register(EMegaType type, string key, string name, int rocket, string icon,
                 EStarType[] stars = null, params MegaStructureReceiverProduct[] products)
             {
-                mod.RegisterMegaStructure(new MegaStructureDescriptor(key, GUID, name)
+                mod.RegisterMegaStructure(new MegaStructureDescriptor(key, mod.Guid, name)
                 {
                     LegacyTypeId = (int)type,
                     Order = (int)type,
@@ -36,7 +34,7 @@ namespace MoreMegaStructure
                     ReceiverProducts = products,
                     ResolveRocketItemId = () => MMSProtos.Item(rocket),
                     ResolveSailItemId = () => type == EMegaType.ScienceNexus ? 6006 : 1501,
-                    OnAssigned = sphere => Assigned(type, sphere),
+                    OnAssigned = sphere => Assigned(mod, type, sphere),
                     OnRemoved = sphere => Removed(type, sphere.starData.index),
                     OnReset = index => ResetStructure(type, index),
                     OnBeforeGameTick = type == EMegaType.StarCannon ? PrepareCannon : null,
@@ -57,8 +55,7 @@ namespace MoreMegaStructure
                     FormatOverview = sphere => Overview(type, sphere),
                     FormatSphereInfo = sphere => SphereInfo(type, sphere),
                     FormatPowerDesc = sphere => "工作效率".Translate() + "  " + Capacity2Str(NetEnergy(sphere) * 60) + "W",
-                    // DSPCore 会向所有描述符广播同一次编辑器事件。由组装厂统一更新专属子面板。
-                    OnEditorStarChanged = type == EMegaType.InterstellarAssembly ? EditorChanged : null
+                    FormatPowerLabels = sphere => PowerLabels(type, sphere)
                 });
             }
 
@@ -72,10 +69,19 @@ namespace MoreMegaStructure
             Register(EMegaType.CrystalReconstructor, "crystal_reconstructor", "晶体重构器", 9492, "rocketCrystal",
                 new[] { EStarType.NeutronStar, EStarType.WhiteDwarf }, Product(1126, 120000000), Product(1014, 12000000));
             Register(EMegaType.StarCannon, "star_cannon", "恒星炮", 9510, "rocketStarcannon");
-            MegaStructures.OnAssigned += sphere =>
-            {
-                if (!loading && curStar == sphere.starData) EditorChanged(curStar, true);
-            };
+            MegaStructures.OnEditorStarChanged += EditorChanged;
+            MegaStructures.OnAssigned += RefreshAssignedStar;
+        }
+
+        private void OnDestroy()
+        {
+            MegaStructures.OnEditorStarChanged -= EditorChanged;
+            MegaStructures.OnAssigned -= RefreshAssignedStar;
+        }
+
+        private static void RefreshAssignedStar(DysonSphere sphere)
+        {
+            if (!loading && curStar == sphere.starData) EditorChanged(curStar, true);
         }
 
         private static MegaStructureValidationResult CanAssign(EMegaType type, StarData star)
@@ -90,11 +96,11 @@ namespace MoreMegaStructure
             return BattleService.Validate(type, star);
         }
 
-        private static void Assigned(EMegaType type, DysonSphere sphere)
+        private static void Assigned(ModContext mod, EMegaType type, DysonSphere sphere)
         {
             int index = sphere.starData.index;
             if (type == EMegaType.ScienceNexus || type == EMegaType.InterstellarAssembly)
-                MmsStats.Register(type, index);
+                MmsStats.Register(mod, type, index);
             if (type == EMegaType.InterstellarAssembly && !loading) StarAssembly.CalcInGameDataByStarIndex(index);
             if (type == EMegaType.ScienceNexus && !loading)
                 sphere.swarm?.RemoveSailsByOrbit(-1);
@@ -221,25 +227,20 @@ namespace MoreMegaStructure
             StarAssembly.RefreshUI(ShowIAUIWhenOpenDE.Value);
             if (GetMegaType(curStar.index) == (int)EMegaType.InterstellarAssembly) UIStarAssemblyTodoList.RefreshTodoListUI();
             else UIStarAssemblyTodoList.todoListObj?.SetActive(false);
-            UpdateCannonLabels(GetMegaType(curStar.index) == (int)EMegaType.StarCannon);
         }
 
-        private static void UpdateCannonLabels(bool cannon)
+        private static MegaStructurePowerLabels PowerLabels(EMegaType type, DysonSphere sphere)
         {
-            var group = GameObject.Find("UI Root/Overlay Canvas/In Game/Windows/Dyson Sphere Editor/Dyson Editor Control Panel/inspector/sphere-group/power-desc");
-            if (group == null) return;
-            Text Label(string path) => group.transform.Find(path)?.GetComponent<Text>();
-            void Set(string path, string key)
-            {
-                var label = Label(path);
-                if (label != null) label.text = key.Translate();
-            }
-            SpConsumePowText = Label("label-2");
-            Set("label-2", cannon ? "当前能量水平" : "请求功率gm");
-            Set("label-3", cannon ? "下一阶段所需能量水平" : "自由组件工作效率");
-            Set("label-4", cannon ? "冷却及充能时间" : "锚定结构工作效率");
-            Set("Graph/cons-circle/label-c", cannon ? "修建进度" : "供电率");
-            group.transform.Find("label-4/legend-4")?.gameObject.SetActive(!cannon);
+            if (type != EMegaType.StarCannon)
+                return new MegaStructurePowerLabels("请求功率gm".Translate(), "自由组件工作效率".Translate(),
+                    "锚定结构工作效率".Translate(), "供电率".Translate(), ShowLegend4: true);
+
+            return new MegaStructurePowerLabels(
+                Label2: (sphere.energyGenCurrentTick < sphere.energyReqCurrentTick ? "请拆除接收站" : "当前能量水平").Translate(),
+                Label3: "下一阶段所需能量水平".Translate(),
+                Label4: "冷却及充能时间".Translate(),
+                CircleLabel: "修建进度".Translate(),
+                ShowLegend4: false);
         }
     }
 }

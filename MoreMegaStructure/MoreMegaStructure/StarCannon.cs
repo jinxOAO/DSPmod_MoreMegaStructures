@@ -649,6 +649,7 @@ namespace MoreMegaStructure
         /// </summary>
         public static void StartAiming()
         {
+            reverseDirection = MoreMegaStructure.ReverseStarCannonShellAlignDirection.Value ? -1 : 1;
             time = 0;
             endAimTime = 0;
             state = EStarCannonState.Align;

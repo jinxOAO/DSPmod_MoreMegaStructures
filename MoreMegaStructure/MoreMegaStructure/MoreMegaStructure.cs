@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using BepInEx;
 using BepInEx.Configuration;
@@ -22,7 +23,6 @@ namespace MoreMegaStructure
         internal static bool isRemoteReceiveingGear;
         internal static int maxAutoReceiveGear = 1000;
         internal static Sprite iconInterCompo;
-        internal static Text SpConsumePowText;
         public static ConfigEntry<double> IASpdFactor;
         public static ConfigEntry<bool> NonlinearEnergy;
         public static ConfigEntry<bool> NoWasteResources;
@@ -39,38 +39,87 @@ namespace MoreMegaStructure
 
         public static int GetMegaType(int starIndex) => MegaStructures.GetAssigned(starIndex).LegacyTypeId ?? 0;
 
+        private void RegisterOptions(ModContext mod)
+        {
+            var section = mod.OptionsSection("config", "MoreMegaStructure");
+            // DSPCore 在插件配置中用字符串保存所有选项。旧版公开字段保留强类型，只有插件配置负责写盘。
+            var typed = new ConfigFile(Config.ConfigFilePath, false) { SaveOnConfigSet = false };
+            ConfigEntry<T> PublicEntry<T>(string key, T defaultValue)
+            {
+                var raw = (ConfigEntry<string>)Config[section.SectionName, key];
+                var entry = typed.Bind(raw.Definition, defaultValue, raw.Description);
+                entry.SetSerializedValue(raw.Value);
+                bool reading = false;
+                raw.SettingChanged += (_, _) =>
+                {
+                    reading = true;
+                    try { entry.SetSerializedValue(raw.Value); }
+                    finally { reading = false; }
+                };
+                entry.SettingChanged += (_, _) =>
+                {
+                    if (reading) return;
+                    raw.Value = entry.Value is double number
+                        ? number.ToString("R", CultureInfo.InvariantCulture)
+                        : entry.GetSerializedValue();
+                };
+                return entry;
+            }
+
+            ConfigEntry<bool> Toggle(string key, bool defaultValue, string label, string description)
+            {
+                section.Bool(key, defaultValue, description, new OptionUi(DisplayName: label) { CanReset = true });
+                return PublicEntry(key, defaultValue);
+            }
+
+            // Float 提供数值输入校验，原始文本直接按 double 解析，避免倍率先舍入到单精度。
+            const string speedKey = "InterstellarAssemblySpeedFactor";
+            section.Float(speedKey, 0.2f, "Higher values increase output at the same power. 同等功率下，倍率越高，产量越大。",
+                new OptionUi(DisplayName: "星际组装厂速度倍率\nInterstellar Assembly speed") { CanReset = true, Order = -1 });
+            IASpdFactor = PublicEntry(speedKey, 0.2);
+            IASpdFactor.SettingChanged += (_, _) => StarAssembly.ApplySpeedFactor();
+            NonlinearEnergy = Toggle("NonlinearEnergyAssignmentAdjust2", true, "精细调节低能量配比\nFine control at low power",
+                "Adjust small energy shares more precisely. 更精细地调整星际组装厂配方的低能量分配比例。");
+            NoWasteResources = Toggle("NoWasteResources", true, "缺料时节约原料\nPrevent material waste",
+                "Limit consumption to actual output when an ingredient runs short. 缺料时按实际产量消耗其他原料。");
+            ReverseStarCannonShellAlignDirection = Toggle("ReverseStarCannonShellAlignDirection", false, "反转恒星炮壳层朝向\nReverse star cannon alignment",
+                "Aim the south pole of each shell at the target on the next shot. 下次瞄准时用壳层南极对准目标。");
+            ShowIAUIWhenOpenDE = Toggle("AutoShowDEUI", true, "自动显示星际组装厂面板\nAuto-show assembly panel",
+                "Show the assembly panel when opening or switching stars. 打开编辑器或切换到星际组装厂时自动显示面板，关闭后保留上次状态。");
+            StarCannonOnly = Toggle("StarCannonOnly", false, "仅允许戴森球和恒星炮\nDyson spheres and cannons only",
+                "Allow only Dyson spheres and star cannons. Restart to refresh recipes. 仅允许建造戴森球和恒星炮，重启游戏后刷新配方列表。");
+            EnableLandingProtection = Toggle("EnableLandingProtection", true, "物流船降落保护\nLogistics vessel landing assist",
+                "Raise minimum sail speed for CustomCreateBirthStar or GalacticScale. 使用遗产或 GalacticScale 时提高物流船最低航速，避免无法降落。");
+            EnableLandingProtection.SettingChanged += (_, _) =>
+            {
+                WarpArray.fixSailSpeed = LogisticShipBugCompat.Enabled;
+                Logistics.Refresh();
+            };
+        }
+
         public void Awake()
         {
-            IASpdFactor = Config.Bind("config", "InterstellarAssemblySpeedFactor", 0.2,
-                                              "Higher will make the interstellar assembly work faster with the same energy. 在同样的能量水平下，此项越高，星际组装厂的工作速度越快。可以是小数。");
-            NonlinearEnergy = Config.Bind("config", "NonlinearEnergyAssignmentAdjust2", true,
-                                                "Turn this to true will let you adjust the energy allocation of the Interstellar Assembly more finely within the range of lower value. 将此项设置为true能够使你在调整星际组装厂配方的能量分配时，在较低分配比例的区间内更加精细地调整。");
-            NoWasteResources = Config.Bind("config", "NoWasteResources", true,
-                                                 "Turn this to false might slightly increase the game speed. But this will cause: if one of the various materials required by a recipe in Interstellar Assembly is insufficient, (its supply cannot meet the speed of full-speed production). Although the actual output will slow down, other sufficient materials may still be consumed at full speed, which means that they may be wasted.  将此项设置为false可能会轻微提升游戏速度，但这会导致：当星际组装厂中的部分原材料不支持满速消耗时，虽然产出速度按照最低供应原材料的速度为准，但其他充足供应的原材料仍被满速消耗而产生浪费。");
-            ReverseStarCannonShellAlignDirection = Config.Bind("config", "ReverseStarCannonShellAlignDirection", false, "Turn this to true will reverse the align direction of all the shell of star cannon when firing, which means the south pole (of the shells) will point to the target star rather than the north pole.  将此项设置为true会反转恒星炮开火时壳层的对齐方向，这意味着所有壳层的南极将指向目标恒星开火（而非默认的北极）。如果你的炮口造反了，可以尝试更改此项设置。");
-            ShowIAUIWhenOpenDE = Config.Bind("config", "AutoShowDEUI", true, "Set this to true will force to show the Interstellar Assembly's UI when opening/switching its Megastructure Editor Panel. Set to false will maintain the IA UI's last state. 将此项设置为true将在每次打开星际组装厂的巨构编辑器面板时，强制显示UI。设置为false则会维持上次的状态。");
-            StarCannonOnly = Config.Bind("config", "StarCannonOnly", false, "Set this to true will disable all mega structures except DysonSphere and StarCannon. 将此项设置为true将禁用除了戴森球和恒星炮以外的任何巨构。");
-            EnableLandingProtection = Config.Bind("config", "EnableLandingProtection", true, "If you've installed the CustomCreateBirthStar or GalacticScale, enabling this option will prevent possible issues with logistics ships being unable to land, but it may cause non-warp speeds of logistics ships to be very fast in the early stages of the game. 若安装遗产mod或GalacticScale，开启此项将防止可能产生的物流船无法降落的问题，但会导致物流船非曲速的速度在游戏初期就很快。");
             var mod = DspCore.Bind(this);
+            RegisterOptions(mod);
             mod.MountAssetBundle("mmstabicon", MMSProtos.Assets, "assets/megastructuretab/");
             const string tabIcon = GUID + ".tabIcon";
-            Icons.FromResources(tabIcon, GUID, MMSProtos.Icon("megaStructureTabIcon"));
+            Icons.FromResources(tabIcon, mod.Guid, MMSProtos.Icon("megaStructureTabIcon"));
             var tab = mod.AddTab("MegaStructures:MegaStructuresTab", "巨构建筑", "Megastructures", tabIcon);
             MMSProtos.Register(mod, tab);
-            mod.DataFinalFixes(_ => MmsProfiler.Register());
+            mod.DataFinalFixes(_ => MmsProfiler.Register(mod));
             Lifecycle.OnBeforeLoad(_ => loading = true);
             Lifecycle.OnAfterLoad(() => loading = false);
             Lifecycle.OnNewGame(() => loading = false);
             RegisterStructures(mod);
             WarpArray.Register(mod);
             mod.PublishService(new BattleService(), BattleService.ServiceId);
-            Saves.Register(GUID, Export, Import, IntoOtherSave, legacyDspModSaveImport: new DspModSaveImport(ImportLegacy)
+            mod.Save(Export, Import, IntoOtherSave, CoreLoadOrder.Postload, new DspModSaveImport(ImportLegacy)
             {
                 MaxBlockBytes = 64L * 1024 * 1024,
                 BeforeGameImport = reader =>
                 {
                     int version = reader.ReadInt32();
-                    if (version > 0 && version < SaveVersion) Saves.ActivateLegacyProtoIds(GUID, "moddsv");
+                    if (version > 0 && version < SaveVersion) Saves.ActivateLegacyProtoIds(mod.Guid, "moddsv");
                 }
             });
 

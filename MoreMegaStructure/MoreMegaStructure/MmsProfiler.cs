@@ -9,10 +9,10 @@ namespace MoreMegaStructure
         private static ProfilerSampleHandle total;
         internal static ProfilerSampleHandle Assembly, Cargo, Science, Warp, Cannon, Render, Search, Attack;
 
-        internal static void Register()
+        internal static void Register(ModContext mod)
         {
             ProfilerSampleHandle Entry(string id, string label, string parent = Root) =>
-                Diagnostics.RegisterProfilerEntry(Root + id, MoreMegaStructure.GUID, label.Translate(), parent);
+                mod.RegisterProfilerEntry(Root + id, label.Translate(), parent);
             total = Entry("", "PF巨构总览", null);
             Assembly = Entry(".assembly", "PF星际组装厂");
             Cargo = Entry(".cargo", "PF货物输送", Root + ".assembly");

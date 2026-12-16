@@ -50,21 +50,20 @@ namespace MoreMegaStructure
 
             // 速度修饰器在每艘船循环开头执行，核心会用它重算曲速条件与加速度中间变量。
             // clampBoundaryOvershoot 用于避免折跃场内的高曲速让物流船越过目标边界。
-            Logistics.RegisterShipModifier(
-                "warp-field", mod.Guid,
+            mod.RegisterLogisticsShipModifier(
+                "warp-field",
                 ApplyShipSpeedModifier,
                 priority: 0,
                 clampBoundaryOvershoot: true,
                 isEnabled: () => fixSailSpeed || enabled && arrays.Count > 0);
-            Logistics.RegisterTripEnergyModifier(
+            mod.RegisterLogisticsTripEnergyModifier(
                 "warp-field-trip-energy",
-                mod.Guid,
                 ApplyTripEnergyModifier,
                 priority: 0,
                 isEnabled: () => enabled && arrays != null && arrays.Count > 0);
 
-            MegaStructures.RegisterStarmapToggle("moremegastructure.warp-field-circles", "折跃场范围显示", UIWarpArray.SetShowWarpFieldCircle);
-            MegaStructures.RegisterStarmapCursorInfo("moremegastructure.warp-field-cursor", UIWarpArray.FormatCursorInfo);
+            mod.RegisterStarmapToggle("warp-field-circles", "折跃场范围显示", UIWarpArray.SetShowWarpFieldCircle);
+            mod.RegisterStarmapCursorInfo("warp-field-cursor", UIWarpArray.FormatCursorInfo);
             Logistics.Refresh();
         }
 

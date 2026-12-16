@@ -27,12 +27,12 @@ namespace MoreMegaStructure
             }
         }
 
-        internal static void Register(EMegaType type, int index)
+        internal static void Register(ModContext mod, EMegaType type, int index)
         {
             bool assembly = type == EMegaType.InterstellarAssembly;
             string key = MegaStructures.GetAssignedKey(index) + "." + index;
             var ids = assembly ? new List<int> { MMSProtos.IntegratedComponentId } : null;
-            var source = new VirtualStatSourceDescriptor(key, MoreMegaStructure.GUID, index, assembly ? "星际组装厂" : "科学枢纽")
+            var source = new VirtualStatSourceDescriptor(key, mod.Guid, index, assembly ? "星际组装厂" : "科学枢纽")
             {
                 ItemIds = ids,
                 FacilityItemId = MMSProtos.Item(assembly ? 9493 : 9489),
@@ -40,7 +40,7 @@ namespace MoreMegaStructure
                 GetReferenceSpeed = assembly ? id => StarAssembly.GetReferenceSpeed(index, id, false) : null,
                 GetConsumeReferenceSpeed = assembly ? id => StarAssembly.GetReferenceSpeed(index, id, true) : null
             };
-            VirtualStats.Register(source);
+            mod.RegisterVirtualStatSource(source);
             sources.Add(index, key);
             if (assembly) assemblyItems.Add(index, ids);
         }

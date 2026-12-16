@@ -387,13 +387,7 @@ namespace MoreMegaStructure
 
             //请求、自由组件和锚定结构 -> 当前效率、下一阶段效率需求、充能耗时
             DysonSphere sphere = MoreMegaStructure.curDysonSphere;
-            int curDPS = curDatas[1] * 60;
-            long curEnergyPerSec = (sphere.energyGenCurrentTick - sphere.energyReqCurrentTick) * 60L;
-            if (curEnergyPerSec < 0)
-            {
-                curEnergyPerSec = 0;
-                if (MoreMegaStructure.SpConsumePowText != null) MoreMegaStructure.SpConsumePowText.text = "请拆除接收站".Translate();
-            }
+            long curEnergyPerSec = Math.Max(0L, sphere.energyGenCurrentTick - sphere.energyReqCurrentTick) * 60L;
             long nextLevelEnergyRequire =  StarCannon.energyPerTickRequiredByLevel[curDatas[0] + 1] * 60L;
             int chargingTimeNeed = curDatas[3] / 3600; //以分钟计
 

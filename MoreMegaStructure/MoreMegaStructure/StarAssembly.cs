@@ -76,7 +76,7 @@ namespace MoreMegaStructure
         public static bool showingLimit = false;
 
         // 以下是固定参数
-        public static int tickEnergyForFullSpeed = 20000; // 每相当于1.0倍速的产量需要的tick能量。注意这个会在进入游戏后受到MoreMegaStructure.IASpdFactor.Value作为反系数修改
+        public static int tickEnergyForFullSpeed = 20000; // 每帧维持 1 倍生产速度所需的能量
         public static int matrixTimeSpendRatio = 100; // 用星际组装厂生产矩阵的速度修正倍率，这是为了不让该巨构部分替代科学枢纽
         public static List<long> speedNeededToUnlockSlot = new List<long> { 0, 0, 0, 0, 0, 10, 20, 30, 50, 100, 200, 500, 1000, 5000, 10000, 100000 }; // 星际组装厂解锁对应slot所需速度倍率
         public static Color UITextOrange = new Color(1f, 0.705f, 0f, 0.745f);
@@ -2572,6 +2572,12 @@ namespace MoreMegaStructure
             }
         }
 
+        internal static void ApplySpeedFactor()
+        {
+            double energy = 20000.0 / MoreMegaStructure.IASpdFactor.Value;
+            tickEnergyForFullSpeed = energy >= 1 && energy < int.MaxValue + 1.0 ? (int)energy : 100000;
+        }
+
         internal static void Import(BinaryReader r, int[] legacyTypes = null)
         {
             ResetAndInitArchiveData();
@@ -2582,8 +2588,7 @@ namespace MoreMegaStructure
             else
                 ImportCurrent(r, remap);
 
-            tickEnergyForFullSpeed = (int)(20000.0 / MoreMegaStructure.IASpdFactor.Value);
-            if (tickEnergyForFullSpeed <= 0) tickEnergyForFullSpeed = 100000;
+            ApplySpeedFactor();
             UIStarAssemblyTodoList.Import(r);
         }
 
@@ -2628,8 +2633,7 @@ namespace MoreMegaStructure
         {
             ResetAndInitArchiveData();
             CalcInGameData();
-            tickEnergyForFullSpeed = (int)(20000.0 / MoreMegaStructure.IASpdFactor.Value);
-            if (tickEnergyForFullSpeed <= 0) tickEnergyForFullSpeed = 100000;
+            ApplySpeedFactor();
             UIStarAssemblyTodoList.IntoOtherSave();
         }
     }

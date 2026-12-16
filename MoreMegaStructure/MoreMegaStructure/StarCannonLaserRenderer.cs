@@ -519,8 +519,7 @@ namespace MoreMegaStructure
             if (laserMatFailed) return false;
             try
             {
-                AssetBundle bundle = FindLaserBundle();
-                if (bundle == null)
+                if (!DSPCore.ModResources.TryGetAssetBundle(bundleHint, out var bundle))
                 {
                     // bundle 还没加载（可能尚未进游戏主菜单），暂不置 failed，下次再试
                     return false;
@@ -575,19 +574,6 @@ namespace MoreMegaStructure
                 laserShaderVer = ver;
             }
             catch { }
-        }
-
-        // 复用已经由 DSPCore 挂载的 mmstabicon bundle 实例（不能对同一文件二次 LoadFromFile）
-        private static AssetBundle FindLaserBundle()
-        {
-            foreach (AssetBundle ab in AssetBundle.GetAllLoadedAssetBundles())
-            {
-                if (ab == null) continue;
-                string nm = ab.name;
-                if (nm != null && nm.IndexOf(bundleHint, StringComparison.OrdinalIgnoreCase) >= 0)
-                    return ab;
-            }
-            return null;
         }
 
         private static void BuildRibbonSegs(GameData gd, StarData viewStar, Camera cur)
