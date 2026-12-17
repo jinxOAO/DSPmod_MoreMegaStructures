@@ -40,8 +40,6 @@ namespace MoreMegaStructure
 
         internal static void Register(ModContext mod)
         {
-            mod.Text("MMS.TransferTimeout", "组装厂交易超时，未提交。", "Assembly transfer timed out before submission.");
-            mod.Text("MMS.TransferUnknown", "组装厂交易结果未确认，请与主机核对库存。", "Transfer unconfirmed. Check stock with the host.");
             MmsSync.Relay(mod, Request, 45, (r, player) => Accept(player, new Order
             {
                 Id = r.ReadInt64(), Kind = (Kind)r.ReadByte(), Star = r.ReadInt32(), Item = r.ReadInt32(),

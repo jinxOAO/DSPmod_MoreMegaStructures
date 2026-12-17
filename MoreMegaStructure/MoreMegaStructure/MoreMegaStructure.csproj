@@ -130,4 +130,7 @@
     </Content>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <Target Name="CopyResourceAssembly" AfterTargets="Build" Condition="Exists('..\MoreMegaStructure.Resource\bin\$(Configuration)\MoreMegaStructure.Resource.dll')">
+    <Copy SourceFiles="..\MoreMegaStructure.Resource\bin\$(Configuration)\MoreMegaStructure.Resource.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

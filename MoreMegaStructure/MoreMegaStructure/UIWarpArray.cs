@@ -1,3 +1,4 @@
+using DSPCore;
 using HarmonyLib;
 using NGPT;
 using System.Collections.Generic;
@@ -169,7 +170,7 @@ namespace MoreMegaStructure
             {
                 int warpFieldStarIndex = WarpArray.arrays[listIndex].starIndex;
                 double energyConsumptionReduction = 1.0 - WarpArray.tripEnergyCostRatioByStarIndex[curStarIndex];
-                return string.Format("折跃场已覆盖信息".Translate(), GameMain.galaxy.stars[warpFieldStarIndex].displayName, energyConsumptionReduction * 100);
+                return "折跃场已覆盖信息".Translate(GameMain.galaxy.stars[warpFieldStarIndex].displayName, energyConsumptionReduction * 100);
             }
             return "折跃场未覆盖信息".Translate();
         }

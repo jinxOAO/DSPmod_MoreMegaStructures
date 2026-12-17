@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>MoreMegaStructure.Resource</AssemblyName>
+    <RootNamespace>MoreMegaStructure.Resource</RootNamespace>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Deterministic>true</Deterministic>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Locale\*.json" />
+  </ItemGroup>
+
+  <Target Name="CopyResourceDllToMainOutput" AfterTargets="Build">
+    <MakeDir Directories="..\MoreMegaStructure\bin\$(Configuration)\" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="..\MoreMegaStructure\bin\$(Configuration)\" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

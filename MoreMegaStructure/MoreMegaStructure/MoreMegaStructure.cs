@@ -39,28 +39,28 @@ namespace MoreMegaStructure
 
         private void RegisterOptions(ModContext mod)
         {
-            var section = mod.OptionsSection("config", "MoreMegaStructure").ForSettingsPage();
+            var section = mod.OptionsSection("config").ForSettingsPage();
             IASpdFactor = section.BindDouble("InterstellarAssemblySpeedFactor", 0.2,
-                "Higher values increase output at the same power. 同等功率下，倍率越高，产量越大。",
-                new OptionUi(DisplayName: "星际组装厂速度倍率\nInterstellar Assembly speed") { CanReset = true, Order = -1 });
+                "Higher values increase output at the same power.",
+                new OptionUi(DisplayName: "MMS.Opt.IASpdFactor") { Tooltip = "MMS.Opt.IASpdFactor.Desc", CanReset = true, Order = -1 });
             NonlinearEnergy = section.BindBool("NonlinearEnergyAssignmentAdjust2", true,
-                "Adjust small energy shares more precisely. 更精细地调整星际组装厂配方的低能量分配比例。",
-                new OptionUi(DisplayName: "精细调节低能量配比\nFine control at low power") { CanReset = true });
+                "Adjust small energy shares of Interstellar Assembly recipes more precisely.",
+                new OptionUi(DisplayName: "MMS.Opt.NonlinearEnergy") { Tooltip = "MMS.Opt.NonlinearEnergy.Desc", CanReset = true });
             NoWasteResources = section.BindBool("NoWasteResources", true,
-                "Limit consumption to actual output when an ingredient runs short. 缺料时按实际产量消耗其他原料。",
-                new OptionUi(DisplayName: "缺料时节约原料\nPrevent material waste") { CanReset = true });
+                "Limit consumption of other ingredients to actual output when an ingredient runs short.",
+                new OptionUi(DisplayName: "MMS.Opt.NoWasteResources") { Tooltip = "MMS.Opt.NoWasteResources.Desc", CanReset = true });
             ReverseStarCannonShellAlignDirection = section.BindBool("ReverseStarCannonShellAlignDirection", false,
-                "Aim the south pole of each shell at the target on the next shot. 下次瞄准时用壳层南极对准目标。",
-                new OptionUi(DisplayName: "反转恒星炮壳层朝向\nReverse star cannon alignment") { CanReset = true });
+                "Aim the south pole of each shell at the target on the next shot.",
+                new OptionUi(DisplayName: "MMS.Opt.ReverseStarCannonAlign") { Tooltip = "MMS.Opt.ReverseStarCannonAlign.Desc", CanReset = true });
             ShowIAUIWhenOpenDE = section.BindBool("AutoShowDEUI", true,
-                "Show the assembly panel when opening or switching stars. 打开编辑器或切换到星际组装厂时自动显示面板，关闭后保留上次状态。",
-                new OptionUi(DisplayName: "自动显示星际组装厂面板\nAuto-show assembly panel") { CanReset = true });
+                "Show the assembly panel when opening the editor or switching to an Interstellar Assembly.",
+                new OptionUi(DisplayName: "MMS.Opt.ShowIAUIWhenOpenDE") { Tooltip = "MMS.Opt.ShowIAUIWhenOpenDE.Desc", CanReset = true });
             StarCannonOnly = section.BindBool("StarCannonOnly", false,
-                "Allow only Dyson spheres and star cannons. Restart to refresh recipes. 仅允许建造戴森球和恒星炮，重启游戏后刷新配方列表。",
-                new OptionUi(DisplayName: "仅允许戴森球和恒星炮\nDyson spheres and cannons only") { CanReset = true });
+                "Allow only Dyson Spheres and Star Cannons. Restart the game to refresh the recipe list.",
+                new OptionUi(DisplayName: "MMS.Opt.StarCannonOnly") { Tooltip = "MMS.Opt.StarCannonOnly.Desc", CanReset = true });
             EnableLandingProtection = section.BindBool("EnableLandingProtection", true,
-                "Raise minimum sail speed for CustomCreateBirthStar or GalacticScale. 使用遗产或 GalacticScale 时提高物流船最低航速，避免无法降落。",
-                new OptionUi(DisplayName: "物流船降落保护\nLogistics vessel landing assist") { CanReset = true });
+                "Raise minimum sail speed for CustomCreateBirthStar or GalacticScale.",
+                new OptionUi(DisplayName: "MMS.Opt.EnableLandingProtection") { Tooltip = "MMS.Opt.EnableLandingProtection.Desc", CanReset = true });
 
             IASpdFactor.Changed += _ => StarAssembly.ApplySpeedFactor();
             EnableLandingProtection.Changed += _ => MmsSync.LandingProtectionChanged();
@@ -69,13 +69,14 @@ namespace MoreMegaStructure
         public void Awake()
         {
             var mod = DspCore.Bind(this);
+            mod.Localization.LoadResourceAssemblyByLanguage("MoreMegaStructure.Resource.dll", "MoreMegaStructure.Resource.Locale.", defaultLanguage: "zh-CN");
+            mod.SetDisplayName("MMS.ModTitle");
             RegisterOptions(mod);
             mod.MountAssetBundle("mmstabicon", MMSProtos.Assets, "assets/megastructuretab/");
             const string tabIcon = GUID + ".tabIcon";
             Icons.FromResources(tabIcon, mod.Guid, MMSProtos.Icon("megaStructureTabIcon"));
-            var tab = mod.AddTab("MegaStructures:MegaStructuresTab", "巨构建筑", "Megastructures", tabIcon);
+            var tab = mod.AddTab("MegaStructures:MegaStructuresTab", "巨构建筑", tabIcon);
             MMSProtos.Register(mod, tab);
-            mod.Text("MMS.StarAction", "恒星炮开火", "Fire star cannon");
             mod.KeyBind(GUID + ":star-action", "MMS.StarAction", "R", () =>
             {
                 if (!VFInput.inputing && UIRoot.instance?.uiGame?.starmap?.active == true) StarCannon.OnFireButtonClick();

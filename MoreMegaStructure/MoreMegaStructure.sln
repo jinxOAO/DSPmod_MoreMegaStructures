@@ -5,6 +5,8 @@ VisualStudioVersion = 16.0.30128.74
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MoreMegaStructure", "MoreMegaStructure\MoreMegaStructure.csproj", "{7C9AF07A-64FF-409F-B5BC-B78E172B5E36}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MoreMegaStructure.Resource", "MoreMegaStructure.Resource\MoreMegaStructure.Resource.csproj", "{A3C58F19-2B4E-4D71-9E08-6F1C4A92B8D3}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -15,6 +17,10 @@ Global
 		{7C9AF07A-64FF-409F-B5BC-B78E172B5E36}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{7C9AF07A-64FF-409F-B5BC-B78E172B5E36}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{7C9AF07A-64FF-409F-B5BC-B78E172B5E36}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A3C58F19-2B4E-4D71-9E08-6F1C4A92B8D3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A3C58F19-2B4E-4D71-9E08-6F1C4A92B8D3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A3C58F19-2B4E-4D71-9E08-6F1C4A92B8D3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A3C58F19-2B4E-4D71-9E08-6F1C4A92B8D3}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

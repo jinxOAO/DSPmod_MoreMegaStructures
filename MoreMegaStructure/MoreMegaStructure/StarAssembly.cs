@@ -1853,7 +1853,7 @@ namespace MoreMegaStructure
                         removeRecipeBtnObjs[i].SetActive(false);
                         recipeCircleUIBtns[i].tips.itemId = 0;
                         if (maxSlotIndex < i)
-                            recipePickerTxts[i].text = String.Format("组装厂槽位解锁于".Translate(), MoreMegaStructure.Capacity2Str(speedNeededToUnlockSlot[i]));
+                            recipePickerTxts[i].text = "组装厂槽位解锁于".Translate(MoreMegaStructure.Capacity2Str(speedNeededToUnlockSlot[i]));
                         else
                             recipePickerTxts[i].text = "指定配方".Translate();
                     }
@@ -2030,13 +2030,13 @@ namespace MoreMegaStructure
                     {
                         specializeTitleTxts[i].color = UITextGreen;
                         specializeStateTxts[i].color = UITextGreen;
-                        specializeStateTxts[i].text = string.Format("特化进程".Translate(), (int)(100.0 * specProgress[starIndex] / specializeTimeNeed));
+                        specializeStateTxts[i].text = "特化进程".Translate((int)(100.0 * specProgress[starIndex] / specializeTimeNeed));
                     }
                     else
                     {
                         specializeTitleTxts[i].color = UITextOrange;
                         specializeStateTxts[i].color = UITextOrange;
-                        specializeStateTxts[i].text = string.Format("特化进程消退中".Translate(), (int)(100.0 * specProgress[starIndex] / specializeTimeNeed));
+                        specializeStateTxts[i].text = "特化进程消退中".Translate((int)(100.0 * specProgress[starIndex] / specializeTimeNeed));
                     }
                 }
                 else if (satisfiedSpecType[starIndex] == i)
@@ -2435,7 +2435,7 @@ namespace MoreMegaStructure
                 {
                     if (productSpeedRequest[starIndex][i] >= 499999999)
                     {
-                        UIRealtimeTip.Popup(string.Format(("有过大数值警告".Translate()), LDB.recipes.Select(recipeIds[starIndex][i]).Name.Translate()));
+                        UIRealtimeTip.Popup("有过大数值警告".Translate(LDB.recipes.Select(recipeIds[starIndex][i]).Name.Translate()));
                         return;
                     }
                 }

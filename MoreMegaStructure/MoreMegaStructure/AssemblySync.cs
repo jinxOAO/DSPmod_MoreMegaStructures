@@ -42,12 +42,6 @@ namespace MoreMegaStructure
 
         internal static void Register(ModContext mod)
         {
-            mod.Text("MMS.Build", "自建", "Build");
-            mod.Text("MMS.Spray", "自动喷涂", "Spray");
-            mod.Text("MMS.Spec", "特化", "Specialize");
-            mod.Text("MMS.Auto", "自动", "Auto");
-            mod.Text("MMS.Storage", "点击库存取一组，按住 Shift 点击存一组", "Click stock to take a stack. Shift-click to deposit.");
-            mod.Text("MMS.Conflict", "设置已变更，请核对后重试。", "Settings changed. Check the current values and retry.");
             MmsSync.Packet(mod, State, r => ReadStar(r, joining: false));
             MmsSync.Packet(mod, MmsSync.Prefix + "priority", r => MoreMegaStructure.isRemoteReceiveingGear = r.ReadBoolean());
             MmsSync.Packet(mod, MmsSync.Prefix + "conflict", r => UIRealtimeTip.Popup("MMS.Conflict".Translate()));
