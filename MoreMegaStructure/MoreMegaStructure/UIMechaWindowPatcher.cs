@@ -1,9 +1,5 @@
 ﻿using HarmonyLib;
-using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace MoreMegaStructure
@@ -17,7 +13,9 @@ namespace MoreMegaStructure
         /// <param name="__instance"></param>
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIMechaWindow), "RefreshWindowComplete")]
-        public static void UIMechaWindowRefreshWindowCompletePostPatch(ref UIMechaWindow __instance)
+        public static void UIMechaWindowRefreshWindowCompletePostPatch(UIMechaWindow __instance,
+            List<UIMechaFleetEntry> ___gFleetEntries, List<UIMechaFleetEntry> ___sFleetEntries,
+            int ___fleetTabIndex, int ___fleetPageIndex)
         {
             // 这些num参见游戏原始函数的代码
             var _this = __instance;
@@ -35,7 +33,7 @@ namespace MoreMegaStructure
             bool flag = false;
             for (int j = 0; j < ItemProto.kFighterIds.Length; j++)
             {
-                if (_this.history.ItemUnlocked(ItemProto.kFighterIds[j]))
+                if (GameMain.history.ItemUnlocked(ItemProto.kFighterIds[j]))
                 {
                     flag = true;
                     break;
@@ -44,10 +42,10 @@ namespace MoreMegaStructure
             if (flag) 
             {
                 bool flag2 = _this.mecha.spaceCombatModule.fleetCount > 0;
-                for (int m = 0; m < _this.gFleetEntries.Count; m++)
+                for (int m = 0; m < ___gFleetEntries.Count; m++)
                 {
-                    UIMechaFleetEntry uimechaFleetEntry3 = _this.gFleetEntries[m];
-                    if (_this.fleetTabIndex == 0 && uimechaFleetEntry3.fleetIndex / 4 == _this.fleetPageIndex && (!highlighted || uimechaFleetEntry3.fleetIndex % 4 < 3)) // 2改成了3，下同
+                    UIMechaFleetEntry uimechaFleetEntry3 = ___gFleetEntries[m];
+                    if (___fleetTabIndex == 0 && uimechaFleetEntry3.fleetIndex / 4 == ___fleetPageIndex && (!highlighted || uimechaFleetEntry3.fleetIndex % 4 < 3)) // 2改成了3，下同
                     {
                         uimechaFleetEntry3.SetTrans(flag2);
                         uimechaFleetEntry3._Open();
@@ -58,15 +56,15 @@ namespace MoreMegaStructure
                         uimechaFleetEntry3._Close();
                     }
                 }
-                for (int n = 0; n < _this.sFleetEntries.Count; n++)
+                for (int n = 0; n < ___sFleetEntries.Count; n++)
                 {
-                    UIMechaFleetEntry uimechaFleetEntry4 = _this.sFleetEntries[n];
+                    UIMechaFleetEntry uimechaFleetEntry4 = ___sFleetEntries[n];
                     if (uimechaFleetEntry4.fleetProtoId != _this.mecha.spaceCombatModule.moduleFleets[uimechaFleetEntry4.fleetIndex].protoId)
                     {
                         uimechaFleetEntry4.fleetProtoId = _this.mecha.spaceCombatModule.moduleFleets[uimechaFleetEntry4.fleetIndex].protoId;
                         uimechaFleetEntry4._Close();
                     }
-                    if (_this.fleetTabIndex == 1 && uimechaFleetEntry4.fleetIndex / 4 == _this.fleetPageIndex && (!highlighted || uimechaFleetEntry4.fleetIndex % 4 < 3))
+                    if (___fleetTabIndex == 1 && uimechaFleetEntry4.fleetIndex / 4 == ___fleetPageIndex && (!highlighted || uimechaFleetEntry4.fleetIndex % 4 < 3))
                     {
                         uimechaFleetEntry4.SetTrans(flag2);
                         uimechaFleetEntry4._Open();

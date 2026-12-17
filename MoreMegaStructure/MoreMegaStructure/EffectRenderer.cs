@@ -1,10 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using HarmonyLib;
-using UnityEngine;
-using System.Collections.Concurrent;
-
-namespace MoreMegaStructure
+﻿namespace MoreMegaStructure
 {
     //class EffectRenderer
     //{
@@ -37,7 +31,7 @@ namespace MoreMegaStructure
     //        int starCount = GameMain.galaxy.starCount;
     //        for (int i = 0; i < starCount; i++)
     //        {
-    //            int type = MoreMegaStructure.StarMegaStructureType[i];
+    //            int type = MoreMegaStructure.GetMegaType(i);
     //            if(megaHasEffect[type])
     //            {
     //                if (lastEffectType[i] != type && type!=0)
@@ -104,7 +98,7 @@ namespace MoreMegaStructure
     //        }
     //        for (int i = begin; i < end; i++)
     //        {
-    //            int type = MoreMegaStructure.StarMegaStructureType[i];
+    //            int type = MoreMegaStructure.GetMegaType(i);
     //            if (megaHasEffect[1] && type == 1)
     //            {
     //                CreateMatterDecompressorBullet(i);

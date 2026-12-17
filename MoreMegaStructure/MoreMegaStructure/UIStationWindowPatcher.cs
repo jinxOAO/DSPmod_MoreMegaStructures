@@ -1,9 +1,4 @@
 ﻿using HarmonyLib;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -65,7 +60,7 @@ namespace MoreMegaStructure
             StationComponent stationComponent = __instance.transport.stationPool[__instance.stationId];
             if (stationComponent == null) return;
             int protoId = __instance.factory.entityPool[stationComponent.entityId].protoId;
-            if (protoId != 9512) // 无论如何不显示自动喷涂的提示
+            if (protoId != MMSProtos.ExchangeStationId) // 无论如何不显示自动喷涂的提示
             { 
                 autoSprayActiveObj.SetActive(false); 
             }

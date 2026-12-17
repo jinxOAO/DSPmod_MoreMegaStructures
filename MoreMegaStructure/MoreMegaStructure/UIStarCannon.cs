@@ -1,9 +1,6 @@
-﻿using HarmonyLib;
+﻿using DSPCore;
+using HarmonyLib;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -69,22 +66,16 @@ namespace MoreMegaStructure
             cursorViewRect = GameObject.Find("UI Root/Overlay Canvas/In Game/Starmap UIs/starmap-screen-ui/cursor-view").GetComponent<RectTransform>();
             bgRect = GameObject.Find("UI Root/Overlay Canvas/In Game/Starmap UIs/starmap-screen-ui/cursor-view/bg").GetComponent <RectTransform>();
 
-            FireButton1Obj = GameObject.Instantiate(fastTravelButtonObj, parent1);
+            FireButton1UIButton = UiNodeFactory.CloneButton(fastTravelButtonObj, parent1,
+                new UiButtonDescriptor("fire-star-cannon", "恒星炮开火标题".Translate(), "恒星炮开火描述".Translate()),
+                () => StarCannon.OnFireButtonClick());
+            FireButton1Obj = FireButton1UIButton.gameObject;
             FireButton1Obj.SetActive(true);
-            FireButton1Obj.name = "fire-star-cannon"; //名字
             FireButton1Obj.GetComponent<RectTransform>().pivot = new Vector2(0, 1);
-            //FireButton1Obj.transform.localPosition = new Vector3(30, -95, 0); // 位置
-            //FireButton1Obj.GetComponent<RectTransform>().sizeDelta = new Vector2(220, 28); // 按钮大小
             FireButton1Text = FireButton1Obj.transform.Find("button-text").GetComponent<Text>();
             FireButton1Text.text = "恒星炮开火按钮文本".Translate();
-            GameObject.DestroyImmediate(FireButton1Obj.GetComponent<Button>());
-            FireButton1 = FireButton1Obj.AddComponent<Button>();
+            FireButton1 = FireButton1Obj.GetComponent<Button>();
             FireButton1.interactable = true;
-            FireButton1.onClick.AddListener(() => { StarCannon.OnFireButtonClick(); });
-
-            FireButton1UIButton = FireButton1Obj.GetComponent<UIButton>();
-            FireButton1UIButton.tips.tipTitle = "恒星炮开火标题".Translate();
-            FireButton1UIButton.tips.tipText = "恒星炮开火描述".Translate();
             FireButton1UIButton.tips.delay = 0.1f;
             FireButton1UIButton.tips.width = 260;
             FireButton1UIButton.tips.offset = new Vector2(230, 0);
@@ -125,10 +116,9 @@ namespace MoreMegaStructure
         /// </summary>
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIStarmap), "_OnOpen")]
-        [HarmonyPatch(typeof(UIDysonEditor), "_OnOpen")]
         public static void UIStarmapOnOpenPostPatch()
         {
-            StarCannon.starCannonStarIndex = MoreMegaStructure.GetStarCannonBuiltIndex();
+            StarCannon.starCannonStarIndex = StarCannon.ResolveCannonStarIndex();
             StarCannon.RefreshStarCannonProperties();
             //UIStarmapOnUpdatePostPatch_RefreshFireButton(ref __instance);
         }
@@ -314,18 +304,17 @@ namespace MoreMegaStructure
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIDysonEditor), "_OnUpdate")]
-        [HarmonyPatch(typeof(UIDysonEditor), "_OnOpen")]
         public static void UIDysonEditorOnUpdatePostPatch_RefreshUI(ref UIDysonEditor __instance)
         {
             if (MoreMegaStructure.curDysonSphere!=null)
             {
                 int starIndex = MoreMegaStructure.curDysonSphere.starData.index;
-                if (starIndex >= MoreMegaStructure.MegaArrayLength)
+                if (starIndex < 0 || starIndex >= GameMain.galaxy.starCount)
                 {
                     StarCannonStateUIObj.SetActive(false);
                     return;
                 }
-                if (MoreMegaStructure.StarMegaStructureType[starIndex] == 6)
+                if (MoreMegaStructure.GetMegaType(starIndex) == 6)
                 {
                     StarCannonStateUIObj.SetActive(true);
                     if(StarCannon.starCannonLevel <= 0)
@@ -386,20 +375,14 @@ namespace MoreMegaStructure
             if (MoreMegaStructure.curDysonSphere == null)
                 return;
 
-            if (MoreMegaStructure.StarMegaStructureType[MoreMegaStructure.curDysonSphere.starData.index] != 6)
+            if (MoreMegaStructure.GetMegaType(MoreMegaStructure.curDysonSphere.starData.index) != 6)
                 return;
 
             int[] curDatas = StarCannon.GetStarCannonProperties(MoreMegaStructure.curDysonSphere);
 
             //请求、自由组件和锚定结构 -> 当前效率、下一阶段效率需求、充能耗时
             DysonSphere sphere = MoreMegaStructure.curDysonSphere;
-            int curDPS = curDatas[1] * 60;
-            long curEnergyPerSec = (sphere.energyGenCurrentTick - sphere.energyReqCurrentTick) * 60L;
-            if (curEnergyPerSec < 0)
-            {
-                curEnergyPerSec = 0;
-                MoreMegaStructure.SpConsumePowText.text = "请拆除接收站".Translate();
-            }
+            long curEnergyPerSec = Math.Max(0L, sphere.energyGenCurrentTick - sphere.energyReqCurrentTick) * 60L;
             long nextLevelEnergyRequire =  StarCannon.energyPerTickRequiredByLevel[curDatas[0] + 1] * 60L;
             int chargingTimeNeed = curDatas[3] / 3600; //以分钟计
 
